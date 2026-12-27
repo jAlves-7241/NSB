@@ -18,7 +18,7 @@
    ========================================================================== */
 
 .top-bar {
-  height: calc(var(--topbar-h) + env(safe-area-inset-top, 0px));
+  min-height: calc(var(--topbar-h) + env(safe-area-inset-top, 0px));
   flex-shrink: 0;
   background: var(--surface-ink);
   border-bottom: 3.5px solid var(--orange);
@@ -242,6 +242,10 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  will-change: scroll-position;
+  contain: layout style;
+  transform: translateZ(0);
   padding: 10px 11px 12px;
   background: var(--bg-app);
   scrollbar-width: thin;
@@ -262,18 +266,19 @@
    ========================================================================== */
 
 .bottom-nav {
-  height: calc(var(--bottomnav-h) + env(safe-area-inset-bottom, 0px));
+  min-height: calc(var(--bottomnav-h) + env(safe-area-inset-bottom, 0px));
   flex-shrink: 0;
   background: #FFFFFF;
   border-top: 2.5px solid var(--border-ink);
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  padding: 0 0 env(safe-area-inset-bottom, 0px) 0;
+  padding: 0;
   gap: 0;
   z-index: 20;
 }
 
 .nav-btn {
+  min-height: calc(var(--bottomnav-h) + env(safe-area-inset-bottom, 0px));
   background: #FFFFFF;
   border: none;
   border-right: 1px solid #E5E0D5;
@@ -285,7 +290,8 @@
   gap: 2px;
   cursor: pointer;
   position: relative;
-  padding: 4px 2px;
+  padding: 6px 2px calc(6px + env(safe-area-inset-bottom, 0px));
+  touch-action: manipulation;
   transition: background 0.1s ease, color 0.1s ease;
 }
 

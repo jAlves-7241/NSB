@@ -208,10 +208,14 @@ html, body {
 /* Full-bleed on real mobile screens & installed PWA */
 @media (max-width: 600px), (display-mode: standalone) {
   html, body {
-    height: 100dvh;
+    height: 100%;
+    background: #FFFFFF;
   }
   .stage {
+    position: fixed;
+    inset: 0;
     padding: 0;
+    background: #FFFFFF;
   }
   .stage-toolbar {
     display: none;
