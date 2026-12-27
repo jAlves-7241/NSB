@@ -182,6 +182,12 @@
   }
 
   NSB.systems.league = {
+    /**
+     * Exposed for headless balance/simulation tooling (e.g. tools/simulate-match.js).
+     * Uses only team ratings and never touches the DOM.
+     */
+    simulateAiMatch: simulateAiMatch,
+
     initCup: function (state) {
       // Pick 7 other clubs from all divisions for an exciting 8-team National Cup!
       var all = NSB.data.getAllClubTeams().map(function (x) { return x.team.id; });

@@ -1,0 +1,226 @@
+# Stage 1.1 — Match Engine Baseline & Frozen Targets
+
+**Branch:** `stage-1.1-match-baseline` (based on `main` @ `c8a6e04`)
+**Harness:** `tools/simulate-match.js` (Node-only, zero dependencies)
+**Tested with:** Node `v26.15.1`
+
+This document records the Stage 1.1 baseline for the match engine work described in the Stage 1 plan. Nothing in the live match loop, physics minigames or browsers was changed. The only production-code edit is exposing `NSB.systems.league.simulateAiMatch` so tooling can call the real AI quick-sim function; it has no gameplay effect.
+
+---
+
+## 1. How to run the harness
+
+```bash
+node tools/simulate-match.js                       # all sections + target summary
+node tools/simulate-match.js unit                  # background possession model only
+node tools/simulate-match.js full                  # full interactive matches only
+node tools/simulate-match.js ai                    # AI quick-sim only
+node tools/simulate-match.js --json                # machine-readable output
+node tools/simulate-match.js --strict              # exits 1 if any frozen target fails
+node tools/simulate-match.js full --scenario=rookie-pg --matches=200
+node tools/simulate-match.js --profile=elite --seed=12345
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--seed=N` | `20261227` | Base PRNG seed; each section/scenario derives its own deterministic stream |
+| `--matches=N` | `500` | Full matches per scenario |
+| `--unit-samples=N` | `20000` | Possessions per side per unit state (`onCourt` / `bench`) |
+| `--ai-matches=N` | `100` | AI matches per rating pair and per fixture in the matched fixture mix |
+| `--profile=NAME` | `average` | Synthetic key-moment skill profile: `poor`, `average`, `elite` |
+| `--scenario=ID` | all | Run a single full-match scenario |
+| `--json` | off | Print JSON instead of the text report |
+| `--strict` | off | Exit with code 1 when any frozen target fails |
+
+Full defaults run in roughly 3–4 seconds on the tested machine. Two consecutive runs with the same seed produce byte-identical reports.
+
+The harness is not referenced by `index.html`, `sw.js` or any browser code.
+
+---
+
+## 2. Harness design
+
+### 2.1 Loading production code
+
+`tools/simulate-match.js` loads the match-relevant production IIFEs into a Node `vm` sandbox with minimal `window` / `NSB` stubs:
+
+- `src/data/leagues.js`, `items.js`, `sponsors.js`, `events.js`
+- `src/core/gamestate.js`
+- `src/systems/leaguesystem.js`, `calendarsystem.js`
+- `src/match/playcatalog.js`, `playdirector.js`, `matchengine.js`
+
+`Math.random` inside the VM is replaced by a seeded `mulberry32` PRNG. Host-side synthetic key moments draw from the same stream.
+
+### 2.2 Unit possession benchmark (`unit`)
+
+- State: default rookie PG at BC Bairro Alto, first league fixture (`BAL 52` home vs `MAD 51`).
+- Calls `simulateSinglePossession(isMyOffense, false)` 20,000 times per side, for both `onCourt = true` and `onCourt = false`.
+- An `addPoints` wrapper records the points actually awarded per possession so 2PT / 3PT / FT splits are observed without changing engine behaviour.
+- **Limitation:** the current background model has no explicit foul events; an 11% free-throw trip branch is the only proxy, so "foul rate" is reported as `FTtrip%` for now.
+
+### 2.3 Full-match simulation (`full`)
+
+- Calls `createMatchSession(state, fixture, { workRate: 'normal', posture: 'balanced', loadManagement: false })` and drives the real `advanceStep()` / `resolveKeyMoment()` loop.
+- Handles `key_moment`, `chain_moment`, `halftime`, `timeout`, `finished`, period transitions and overtime exactly through the session API.
+- Half-time tactic: `null` (default, no adjustment); timeout choice: `iso`.
+- Fixtures cycle through the 7 Division 3 opponents while alternating home/away, so every 14-match cycle gives each opponent one home and one away game. Player state is rebuilt per match from the same scenario definition (same starting energy 95, relations, etc.).
+- **Synthetic key moments:** the harness does not render canvas minigames. It substitutes a result object shaped like the real modes' outcomes:
+  - Success probability = per-type base + difficulty tier offset (`tier 1: +0.10`, `tier 2: 0`, `tier 3: -0.10`, `tier 4: -0.20`) + profile shift (`poor: -0.22/-0.18`, `average: 0`, `elite: +0.20/+0.18` for offense/defense).
+  - Base success by type: `open_layup 0.88`, `open_3 0.58`, `fastbreak 0.68`, `pass 0.66`, `freethrow 0.80`, `shoot2 0.56`, `shoot3 0.45`, `pick_and_roll 0.58`, `read_react 0.58`, `triple_threat 0.52`, `drive 0.54`, `defense 0.54`.
+  - Mixed modes choose pass / 2PT / 3PT by fixed per-type weights; defense failures include a 22% whistle branch (and-one / shooting foul / reach-in) which exercises personal fouls and disqualification; steals and some blocks trigger fast-break chains.
+  - This is deliberately a **transparent statistical stand-in**, not a physics simulation. Team-level scoring/pace conclusions are meaningful; individual player lines are meaningful as "engine attribution stacked on an average synthetic performer", not as proof of how a skilled human will perform.
+
+**Scenarios (all at BC Bairro Alto unless noted):**
+
+| Scenario | Position | Skill change | Observed OVR | Observed role | Avg target minutes |
+|---|---|---:|---:|---|---:|
+| `rookie-pg` | PG | none (default) | 51 | `sixth_man` | 19.0 |
+| `rookie-sf` | SF | none | 50 | `sixth_man` | 19.0 |
+| `rookie-c` | C | none | 50 | `sixth_man` | 19.0 |
+| `starter-pg` | PG | +3 to all skills | 53 | `starter` | 29.7 |
+| `starter-c` | C | +5 to all skills | 54 | `starter` | 29.7 |
+| `star-pg` | PG | +38 to all skills | 76 | `star` | 34.7 |
+
+"Avg target minutes" includes the engine's match-importance adjustment across the fixture mix (e.g. rotation targets shift between 18/20/23 for `sixth_man`, 25/28/31 for `starter` and 30/33/36 for `star`).
+
+**Instrumentation:**
+
+- Counts background possessions and points by side (`simulateSinglePossession` wrapper).
+- Counts `key_moment` / `chain_moment` events, clutch moments, timeout plays, intentional-foul moments, timeouts offered, halftimes and moments by side.
+- Effective pace = `(background possessions + resolved key/chain moments) / 2` per team per match.
+- Box-score invariant checks per match: `FGM <= FGA`, `2PM + 3PM == FGM`, `FTM <= FTA`, `PTS == 2*2PM + 3*3PM + FTM`, `PTS <= team score`.
+- Unfinished matches and guard exhaustion are reported.
+
+### 2.4 AI quick-sim benchmark (`ai`)
+
+Calls the production `NSB.systems.league.simulateAiMatch(homeTeam, awayTeam)`:
+
+- 10 × 10 rating grid: `[50, 54, 58, 62, 66, 70, 74, 78, 82, 86]`, 100 matches per pair (10,000 matches).
+- Equal-rating sample: 10 ratings × 100 matches (1,000 matches) for pure home-court advantage.
+- Selected rating pairs: 100 matches each.
+- Matched fixture mix: `BAL 52` vs all 7 Division 3 opponents, both venues, 100 matches per combo (1,400 matches) — directly comparable with the full-match baseline total.
+
+---
+
+## 3. Frozen targets (Stage 1 guardrails)
+
+These operational definitions are now frozen for Stage 1. Any future change to a threshold must be documented here with a reason.
+
+| # | Metric | Operational definition | Target | Baseline | Result |
+|---|---|---|---|---:|---|
+| 1 | Background points per possession | Unit benchmark, default state, average of on-court MY and OPP | 1.05–1.12 | **1.123** | FAIL |
+| 2 | Interactive team mean points | `full`, `rookie-pg` scenario, mean across both teams' scores | 76–82 | **79.7** | PASS |
+| 3 | Interactive total mean points | `full`, `rookie-pg` scenario, mean of `homeScore + awayScore` | 150–162 | **159.4** | PASS |
+| 4 | Team scores in 72–94 | `full`, `rookie-pg`, share of individual team scores in `[72, 94]` | >= 75% | **68.8%** | FAIL |
+| 5 | Effective pace | `full`, `rookie-pg`, (background possessions + moments) / 2 per team per match | 72–76 | **70.2** | FAIL |
+| 6 | Home win % | `full`, `rookie-pg` fixture mix (alternating venue); share of matches won by the home team | 54–58% | **60.4%** | FAIL |
+| 7 | Overtime rate | `full`, `rookie-pg`; share of matches with `wentToOvertime` | 4–7% | **2.2%** | FAIL |
+| 8 | Interactive moments per match | `full`, `starter-pg` ("meaningful minutes"); `key_moment + chain_moment` / match | 6–10 | **7.62** | PASS |
+| 9 | Starter PG points/game | `full`, `starter-pg`, per played match | 12–22 | **9.7** | FAIL |
+| 10 | Star PG points/game | `full`, `star-pg`, per played match | 18–26 | **13.7** | FAIL |
+| 11 | Star PG assists/game | `full`, `star-pg`, per played match | 5–8 | **4.3** | FAIL |
+| 12 | Starter C rebounds/game | `full`, `starter-c`, per played match | 6–10 | **4.4** | FAIL |
+| 13 | AI vs interactive gap | `(rookie-pg total mean) − (AI matched-fixture-mix total mean)` | within ±2.0 pts | **+10.9 pts** | FAIL |
+
+**Baseline: 3 / 13 targets passing.** `node tools/simulate-match.js --strict` exits with code 1 until Stage 1.6 calibration closes the remaining gaps.
+
+Notes on interpretation:
+
+- Target 8 is checked on `starter-pg` because the plan specifies "when playing meaningful minutes". The default sixth-man `rookie-pg` scenario averages **5.17** moments/match (4.98 key + 0.18 chain), below 6 because he plays only ~22 minutes. Reported per-scenario moments are in the table below.
+- Home win % is reported on the alternating-venue Division 3 fixture mix for the interactive guardrail. AI quick-sim home win % is higher in this baseline (60.3% overall grid, 64.0% equal rating, 62.7% matched fixture mix) and is listed for context.
+- The AI interactive gap compares equal fixture mixes (`BAL 52` vs Division 3 opponents, both venues). Interactive total 159.4 vs AI matched total 148.5.
+
+---
+
+## 4. Baseline measurements
+
+### 4.1 Unit possession benchmark
+
+`simulateSinglePossession(isMyOffense, false)`, 20,000 possessions per side per state, seed `20261227`.
+
+| State | Side | PPP | Score% | FT trip% | FT pts/trip | Non-FT FG% | 2PM% of makes | 3PM% of makes | Points share 2 / 3 / FT |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| onCourt | MY | 1.151 | 43.9% | 11.2% | 1.29 | 49.4% | 70.6 | 29.4 | 53.8 / 33.6 / 12.6 |
+| onCourt | OPP | 1.095 | 41.3% | 10.9% | 1.32 | 46.4% | 70.0 | 30.0 | 52.9 / 33.9 / 13.2 |
+| bench | MY | 1.152 | 43.8% | 11.0% | 1.30 | 49.2% | 69.8 | 30.2 | 53.1 / 34.4 / 12.5 |
+| bench | OPP | 1.081 | 41.0% | 10.8% | 1.28 | 46.0% | 70.2 | 29.8 | 53.3 / 34.0 / 12.8 |
+
+- On-court average (MY + OPP) = **1.123 PPP**; bench average = **1.117 PPP**.
+- The background model's 11% free-throw trip branch is worth ~0.14 points per possession; non-FT possessions are worth ~0.99 PPP at ~48% scoring.
+
+### 4.2 Full-match scenarios (500 matches each)
+
+**Team & match metrics**
+
+| Scenario | Pos | OVR | Role | Avg target min | Avg min | DNP% | Team mean (my / opp) | Total | Pace/team | Background pace | Home win% | OT% | Moments | Player win% |
+|---|---|---|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| `rookie-pg` | PG | 51 | sixth_man | 19.0 | 22.3 | 0.0 | 78.5 / 80.9 | 159.4 | 70.2 | 67.6 | 60.4 | 2.2 | 5.17 | 48.0 |
+| `rookie-sf` | SF | 50 | sixth_man | 19.0 | 21.8 | 0.0 | 77.4 / 80.4 | 157.8 | 70.4 | 67.8 | 57.4 | 1.8 | 5.23 | 43.8 |
+| `rookie-c` | C | 50 | sixth_man | 19.0 | 21.9 | 0.0 | 77.6 / 80.7 | 158.3 | 70.3 | 67.7 | 65.2 | 2.4 | 5.20 | 43.6 |
+| `starter-pg` | PG | 53 | starter | 29.7 | 29.5 | 0.0 | 78.2 / 77.4 | 155.6 | 68.8 | 65.0 | 55.0 | 2.8 | 7.62 | 56.6 |
+| `starter-c` | C | 54 | starter | 29.7 | 29.6 | 0.0 | 77.8 / 78.2 | 156.0 | 68.6 | 64.6 | 59.2 | 3.4 | 7.94 | 52.4 |
+| `star-pg` | PG | 76 | star | 34.7 | 31.4 | 0.0 | 82.6 / 72.7 | 155.3 | 67.6 | 63.4 | 59.0 | 1.4 | 8.48 | 77.0 |
+
+**Player lines per played match**
+
+(Synthetic `average` profile; these are not physics-derived stats.)
+
+| Scenario | Min | PTS | AST | REB | STL | BLK | FG% | 3P% | FT% | TO | FLS | +/- | Rating | DD/TD |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `rookie-pg` | 22.3 | 6.6 | 1.9 | 1.2 | 0.1 | 0.1 | 64.3 | 56.9 | 71.4 | 0.2 | 0.1 | +0.3 | 6.68 | 0/0 |
+| `rookie-sf` | 21.8 | 6.3 | 0.9 | 1.3 | 0.2 | 0.1 | 62.1 | 57.0 | 66.6 | 0.2 | 0.1 | -0.7 | 6.55 | 0/0 |
+| `rookie-c` | 21.9 | 6.3 | 0.9 | 3.2 | 0.1 | 0.1 | 66.1 | 59.6 | 71.2 | 0.2 | 0.1 | -0.5 | 6.59 | 0/0 |
+| `starter-pg` | 29.5 | 9.7 | 2.6 | 1.7 | 0.2 | 0.2 | 64.3 | 56.6 | 73.5 | 0.4 | 0.2 | +1.9 | 6.92 | 1/0 |
+| `starter-c` | 29.6 | 9.5 | 1.4 | 4.4 | 0.2 | 0.2 | 64.9 | 58.9 | 67.1 | 0.3 | 0.2 | +0.7 | 6.90 | 7/0 |
+| `star-pg` | 31.4 | 13.7 | 4.3 | 2.5 | 0.2 | 0.2 | 71.3 | 64.7 | 71.4 | 0.4 | 0.2 | +11.2 | 7.17 | 13/0 |
+
+### 4.3 Default scenario deep dive (`rookie-pg`)
+
+- Score distribution: mean team **79.7**, total mean **159.4**, team score std **10.6**, range **50–121**, p5–p95 **63.0–98.0**, team scores in 72–94: **68.8%**.
+- Quarter totals (home + away average): **Q1 39.9 | Q2 40.3 | Q3 39.7 | Q4 39.1**; OT sample: 13.4 points in 11 overtime games (one went to a second OT).
+- Possessions: background **67.6/team** (my 66.2, opp 69.0) → effective **70.2/team** (my 70.7, opp 69.8) after adding resolved moments.
+- Background efficiency: **1.131 pts/poss**; FT trip rate **10.8%**.
+- Interactive moments: **4.98 key + 0.18 chain = 5.17/match**; clutch 0.75; timeout plays 0.19; intentional fouls 0.00; timeouts offered 0.19/match; halftimes 1.00/match.
+- Moments by side: my 4.45 | opponent 0.72.
+- Box-score invariant violations: **0** across all 3,000 full matches; unfinished matches **0**; guard exceeded **0**.
+- Starter and star scenarios show the pace drop alongside more minutes/moments: `starter-pg` 68.8 effective (65.0 background) with 7.62 moments; `star-pg` 67.6 effective (63.4 background) with 8.48 moments.
+
+### 4.4 AI quick-sim benchmark
+
+- Overall grid (10×10 ratings 50–86, 100 matches/pair): team mean **81.9**, total mean **163.7**, team score std **8.5**, range **61–103**, home win **60.3%**.
+- Equal-rating matches: home win **64.0%** (home mean 83.4 vs away 80.4).
+- Selected pairs:
+
+| Pair | Home mean | Away mean | Total | Home win% |
+|---|---:|---:|---:|---:|
+| BAL 52 vs MAD 51 | 74.9 | 71.3 | 146.1 | 70.0% |
+| 60 vs 60 | 80.0 | 76.1 | 156.1 | 68.0% |
+| 70 vs 60 | 84.3 | 76.7 | 161.0 | 81.0% |
+| 70 vs 70 | 83.5 | 81.1 | 164.7 | 61.0% |
+| 80 vs 70 | 89.2 | 81.6 | 170.8 | 81.0% |
+| 80 vs 80 | 88.7 | 86.5 | 175.2 | 59.0% |
+| 86 vs 50 | 93.4 | 71.1 | 164.5 | 100.0% |
+
+- Matched fixture mix (BAL 52 vs Division 3 opponents, alternate venue, 1,400 matches): BAL mean **73.4**, opponent mean **75.1**, total mean **148.5**, team std **6.1**, home win **62.7%**.
+
+---
+
+## 5. Baseline observations for later stages
+
+1. **Scoring level passes on the mean, spread misses.** Interactive `rookie-pg` team mean 79.7 and total 159.4 are inside 76–82 / 150–162, while only 68.8% of team scores fall in 72–94 (target >= 75%). The interactive spread (std 10.6, range 50–121) is much wider than AI quick-sim (std 6.1 in the matched fixture mix) and the two systems' totals differ by 10.9 points. Stage 1.2/1.6 must unify the model and tighten the tails.
+2. **Background points per possession is slightly above the frozen band.** 1.123 vs 1.05–1.12, even before any foul/bonus rework. The upfront baseline is very close to the band's upper edge; Stage 1.4/1.6 must retune shot probabilities and foul supply against the harness rather than old comments.
+3. **Pace is below target and correlates with minutes/key moments.** Effective pace runs 70.2 (rookie sixth man) → 68.8 (starter) → 67.6 (star), while background pace is 67.6 → 65.0 → 63.4. Moments are 5.17 → 7.62 → 8.48 per match. This is measurable evidence of the Stage 1.3 issue: key-moment ticks compress/remove background possessions, so pace depends on how often and how long the player is on court.
+4. **Home advantage and overtime are off target.** Home win % is 60.4% in the interactive fixture mix, 60.3% in the AI grid and 64.0% in equal-rating AI matches (target 54–58%). Overtime occurs in 2.2% of interactive matches (target 4–7%).
+5. **Player production is low relative to role targets and shooting splits look inflated.** Starter PG 9.7 pts, Star PG 13.7 pts / 4.3 ast, Starter C 4.4 reb all miss. At the same time synthetic-profile shooting percentages are high (FG 62–71%, 3P 57–65%). Some of this is the synthetic resolver (`average` profile) and the current hybrid attribution logic; Stage 1.5 must separate true event-driven attribution from probabilistic stat bonuses and evaluate with multiple skill profiles.
+6. **The interactive/AI worlds are disconnected.** The same BAL vs Division 3 fixture mix averages 159.4 interactive vs 148.5 AI, with different variances, and AI uses a separate rating-only formula. Stage 1.2 is the single biggest lever.
+7. **Diagnostics are clean.** All 3,000 simulated matches completed with zero box-score invariant violations in the current pipeline; this gives Stage 1.3–1.6 a reliable baseline to detect regressions (especially duplicate points and FG/FT accounting).
+
+---
+
+## 6. Guardrail usage during Stage 1.2–1.6
+
+- Run `node tools/simulate-match.js` after every engine change and compare against section 3 and the tables above.
+- Run `node tools/simulate-match.js --strict` as the pass/fail gate; it currently exits 1 (3/13 targets passing). The intended end state for Stage 1.6 is 13/13 passing under default `--profile=average`, seed `20261227`, and the counts listed above.
+- When changing calibration constants, also spot-check `--profile=poor` and `--profile=elite` to ensure player agency is not flattened by matching means only.
+- If a target definition needs to change, edit the table in section 3 and this document together; do not silently change the harness thresholds without recording why.
+- The harness must stay out of `index.html` and `sw.js` (Node-only tooling).
