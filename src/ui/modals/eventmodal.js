@@ -244,7 +244,7 @@
         }
 
         modalEl.innerHTML =
-          '<div class="modal-banner">⚙️ OPÇÕES · NSS EDITION v2.0</div>' +
+          '<div class="modal-banner">⚙️ OPÇÕES · NSS EDITION v2.0.1</div>' +
           '<div style="font-size:12px;margin-bottom:10px;">' +
             '<strong>Motor de Jogadas Chave:</strong> <code>' + NSB.match.keyMomentAdapter.mode + '</code><br/>' +
             '<span class="text-muted">Física 2.5D interativa, Taça Nacional, Seleção, Casino, Staff & Módulos Extras.</span>' +
