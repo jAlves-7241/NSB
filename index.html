@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#12141A" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="New Star Basket" />
+  <title>New Star Basket — Classic NSS Edition</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="assets/icons/icon.svg" />
+  <link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;0,800;0,900;1,800&family=Barlow:wght@500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Modular Stylesheets -->
+  <link rel="stylesheet" href="src/styles/tokens.css" />
+  <link rel="stylesheet" href="src/styles/phone-frame.css" />
+  <link rel="stylesheet" href="src/styles/base.css" />
+  <link rel="stylesheet" href="src/styles/screens.css" />
+  <link rel="stylesheet" href="src/styles/match-and-minigames.css" />
+</head>
+<body>
+  <div id="stage" class="stage">
+    <div class="stage-toolbar">
+      <div class="stage-brand">
+        <span class="stage-dot"></span>
+        <span>NEW STAR BASKET</span>
+        <span class="stage-badge">v2.0 NSS</span>
+      </div>
+      <div class="stage-controls">
+        <button id="btn-toggle-audio" class="stage-btn" title="Ligar/Desligar Som Retro">
+          🔊 Som
+        </button>
+        <button id="btn-toggle-frame" class="stage-btn" title="Alternar entre Modo Amplo e Moldura de Telemóvel">
+          📱 Telemóvel
+        </button>
+        <button id="btn-open-settings" class="stage-btn" title="Opções & Save">
+          ⚙️ Opções
+        </button>
+      </div>
+    </div>
+
+    <div id="phone-device" class="phone-device">
+      <div class="phone-notch">
+        <span class="phone-speaker"></span>
+        <span class="phone-camera"></span>
+      </div>
+
+      <div id="app-viewport" class="app-viewport">
+        <!-- App renders here -->
+      </div>
+
+      <div class="phone-home-indicator"></div>
+    </div>
+  </div>
+
+  <!-- Namespace bootstrap -->
+  <script>
+    window.NSB = window.NSB || {
+      data: {},
+      core: {},
+      systems: {},
+      modules: {},
+      match: {
+        modes: {}
+      },
+      ui: {
+        components: {},
+        screens: {},
+        modals: {}
+      }
+    };
+  </script>
+
+  <!-- 1. Data Layer -->
+  <script src="src/data/leagues.js"></script>
+  <script src="src/data/items.js"></script>
+  <script src="src/data/sponsors.js"></script>
+  <script src="src/data/events.js"></script>
+
+  <!-- 2. Core Layer -->
+  <script src="src/core/audio.js"></script>
+  <script src="src/core/storage.js"></script>
+  <script src="src/core/gamestate.js"></script>
+  <script src="src/core/statestore.js"></script>
+
+  <!-- 3. Systems Layer -->
+  <script src="src/systems/leaguesystem.js"></script>
+  <script src="src/systems/calendarsystem.js"></script>
+  <script src="src/systems/careersystem.js"></script>
+  <script src="src/systems/trainingsystem.js"></script>
+  <script src="src/systems/eventsystem.js"></script>
+
+  <!-- 4. Match & 2D Physics Engine Layer -->
+  <script src="src/match/courtrenderer.js"></script>
+  <script src="src/match/passhelper.js"></script>
+  <script src="src/match/dunkhelper.js"></script>
+  <script src="src/match/matchradar.js"></script>
+  <script src="src/match/modes/shootingmode.js"></script>
+  <script src="src/match/modes/fastbreakmode.js"></script>
+  <script src="src/match/modes/mixedattackmode.js"></script>
+  <script src="src/match/modes/passingmode.js"></script>
+  <script src="src/match/modes/drivingmode.js"></script>
+  <script src="src/match/modes/defensemode.js"></script>
+  <script src="src/match/trainingdrill.js"></script>
+  <script src="src/match/playcatalog.js"></script>
+  <script src="src/match/playdirector.js"></script>
+  <script src="src/match/keymomentadapter.js"></script>
+  <script src="src/match/matchengine.js"></script>
+
+  <!-- 5. UI Components -->
+  <script src="src/ui/icons.js"></script>
+  <script src="src/ui/components/topbar.js"></script>
+  <script src="src/ui/components/bottomnav.js"></script>
+
+  <!-- 6. UI Screens -->
+  <script src="src/ui/screens/onboardingscreen.js"></script>
+  <script src="src/ui/screens/hubscreen.js"></script>
+  <script src="src/ui/screens/lifescreen.js"></script>
+  <script src="src/ui/screens/skillsscreen.js"></script>
+  <script src="src/ui/screens/shopscreen.js"></script>
+  <script src="src/ui/screens/leaguescreen.js"></script>
+  <script src="src/ui/screens/prematchscreen.js"></script>
+  <script src="src/ui/screens/matchscreen.js"></script>
+  <script src="src/ui/screens/postmatchscreen.js"></script>
+
+  <!-- 7. UI Modals -->
+  <script src="src/ui/modals/casinomodal.js"></script>
+  <script src="src/ui/modals/contractmodal.js"></script>
+  <script src="src/ui/modals/eventmodal.js"></script>
+
+  <!-- 7.5 Optional Extra Modules (isolated & pluggable) -->
+  <script src="src/modules/romance/romancedata.js"></script>
+  <script src="src/modules/romance/romancemodule.js"></script>
+  <script src="src/modules/romance/romanceui.js"></script>
+
+  <!-- 8. Router & Entry -->
+  <script src="src/ui/router.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>

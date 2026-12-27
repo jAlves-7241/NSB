@@ -1,0 +1,1282 @@
+(function (NSB) {
+  'use strict';
+
+  function clamp(v, min, max) {
+    return NSB.core.clamp(v, min, max);
+  }
+
+  function formatSecondsClock(sec) {
+    var s = Math.max(0, Math.round(sec));
+    var m = Math.floor(s / 60);
+    var r = s % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r;
+  }
+
+  function pickWeightedMoment(weights, opts) {
+    opts = opts || {};
+    if (opts.allowFreeThrow && Math.random() < (opts.ftProb || 0.08)) {
+      return 'freethrow';
+    }
+    var adjusted = {};
+    var total = 0;
+    Object.keys(weights).forEach(function (k) {
+      var w = weights[k];
+      if (opts.posture === 'collective') {
+        if (k === 'pass' || k === 'pick_and_roll' || k === 'read_react' || k === 'triple_threat') w *= 1.45;
+        if (k === 'shoot3' || k === 'shoot2' || k === 'drive') w *= 0.80;
+      } else if (opts.posture === 'star') {
+        if (k === 'shoot3' || k === 'shoot2' || k === 'drive' || k === 'triple_threat') w *= 1.32;
+        if (k === 'pass') w *= 0.72;
+      }
+      if (opts.halftimeTactic === 'defense' && k === 'defense') w *= 1.45;
+      if (opts.halftimeTactic === 'pace' && (k === 'fastbreak' || k === 'open_layup' || k === 'drive')) w *= 1.35;
+      if (opts.halftimeTactic === 'teamplay' && (k === 'pass' || k === 'pick_and_roll' || k === 'read_react')) w *= 1.40;
+      if (opts.onlyOffense && k === 'defense') w = 0;
+      if (opts.onlyDefense && k !== 'defense') w = 0;
+      adjusted[k] = Math.max(0, w);
+      total += adjusted[k];
+    });
+    if (total <= 0) return opts.onlyDefense ? 'defense' : 'shoot2';
+    var roll = Math.random() * total;
+    var acc = 0;
+    var keys = Object.keys(adjusted);
+    for (var i = 0; i < keys.length; i++) {
+      acc += adjusted[keys[i]];
+      if (roll <= acc) return keys[i];
+    }
+    return 'shoot2';
+  }
+
+  /**
+   * Generates realistic 40-minute FIBA rotation intervals [startMin, endMin] (1-indexed inclusive).
+   */
+  function buildRotationPlan(role, targetMinutes, loadManagement) {
+    if (role.garbageTimeOnly && role.provingCameo && targetMinutes > 0) {
+      // Guaranteed proving-ground cameo stint so under-level skilled players can break out!
+      return [[14, 19]];
+    }
+    if (role.garbageTimeOnly || targetMinutes <= 0) {
+      return [];
+    }
+    if (loadManagement) {
+      // Controlled stints (~20-25 min): Q1 1-6, Q2 15-20, Q3 21-26, Q4 35-40
+      var cap = clamp(targetMinutes, 16, 26);
+      if (cap <= 20) {
+        return [[1, 5], [16, 20], [21, 25], [36, 40]];
+      }
+      return [[1, 6], [15, 20], [21, 26], [35, 40]];
+    }
+    if (targetMinutes <= 7) {
+      return [[13, 16], [32, 34]];
+    }
+    if (targetMinutes <= 13) {
+      return [[12, 16], [31, 36]];
+    }
+    if (targetMinutes <= 22) {
+      // 6th Man: enters mid-Q1, leads 2nd unit in Q2 & Q3/Q4
+      return [[5, 10], [11, 15], [26, 30], [31, 36]];
+    }
+    if (targetMinutes <= 29) {
+      // Starter: starts each half, rests mid-Q2 and start of Q4
+      return [[1, 7], [14, 20], [21, 27], [33, 40]];
+    }
+    if (targetMinutes <= 34) {
+      // Star: heavy minutes, brief breathers in Q2 and early Q4
+      return [[1, 9], [13, 20], [21, 29], [32, 40]];
+    }
+    // Franchise Player (35-39 min): almost full game
+    return [[1, 10], [13, 20], [21, 30], [32, 40]];
+  }
+
+  function isMinuteInPlan(plan, minute) {
+    for (var i = 0; i < plan.length; i++) {
+      if (minute >= plan[i][0] && minute <= plan[i][1]) return true;
+    }
+    return false;
+  }
+
+  NSB.match.createMatchSession = function (state, fixture, optsOrWorkRate) {
+    var opts = typeof optsOrWorkRate === 'string'
+      ? { workRate: optsOrWorkRate, posture: 'balanced', loadManagement: false }
+      : (optsOrWorkRate || {});
+
+    var workRate = opts.workRate || 'normal';
+    var posture = opts.posture || 'balanced';
+    var loadManagement = Boolean(opts.loadManagement);
+
+    var competition = fixture.competition || 'league';
+    var playerTeam = competition === 'intl'
+      ? NSB.data.NATIONAL_TEAM
+      : NSB.data.getTeamById(state.player.teamId);
+    var oppTeam = NSB.data.getTeamById(fixture.opponentId);
+    var role = NSB.core.getSquadRole(state, playerTeam);
+    var importance = NSB.systems.league.getMatchImportance(state, fixture);
+    var dynamicProfile = NSB.core.getDynamicProfile(state);
+    var effSkills = NSB.core.getEffectiveSkills(state);
+    var playerOvr = NSB.core.getPlayerOvr(state);
+
+    // Adjust target minutes by Match Importance & Load Management
+    var targetMinutes = role.targetMinutes;
+    if (role.garbageTimeOnly) {
+      if (role.provingCameo) {
+        targetMinutes = 6;
+      } else if (importance.level <= 2 && role.ovrGap > -18) {
+        targetMinutes = 5;
+      } else {
+        targetMinutes = 0;
+      }
+    } else if (loadManagement && importance.loadMgmtEligible) {
+      targetMinutes = clamp(role.targetMinutes - 10, 18, 25);
+    } else if (role.id === 'deep_bench') {
+      if (importance.level <= 2) targetMinutes += 5;
+      else if (importance.level >= 4) targetMinutes = Math.max(4, targetMinutes - 4);
+    } else if (role.id === 'sixth_man') {
+      if (importance.level <= 2) targetMinutes += 3;
+      else if (importance.level >= 4) targetMinutes = Math.max(14, targetMinutes - 2);
+    } else {
+      if (importance.level >= 4) targetMinutes = clamp(targetMinutes + 3, 26, 38);
+      else if (importance.level <= 2) targetMinutes = Math.max(22, targetMinutes - 3);
+    }
+
+    var rotationPlan = buildRotationPlan(role, targetMinutes, loadManagement && importance.loadMgmtEligible);
+    var startsOnCourt = isMinuteInPlan(rotationPlan, 1);
+
+    var effLoadMgmt = loadManagement && importance.loadMgmtEligible;
+    var energyParams = NSB.systems.calendar
+      ? NSB.systems.calendar.getMatchEnergyParams(state, {
+          freshBoost: state.player.freshBoost,
+          loadManagement: effLoadMgmt,
+          fatigueLoad: state.player.fatigueLoad || 0
+        })
+      : {
+          drainRates: { easy: 1.35, normal: 1.95, hard: 2.50 },
+          physFactor: (1 - ((typeof effSkills.speed === 'number' ? effSkills.speed : 30) / 250)) *
+            (state.player.freshBoost ? 0.60 : 1.0) *
+            (effLoadMgmt ? 0.85 : 1.0) *
+            (1 + clamp((state.player.fatigueLoad || 0) / 145, 0, 0.48)),
+          benchRecPerMin: state.player.freshBoost ? 0.45 : 0.30,
+          halftimeRec: state.player.freshBoost ? 6 : 3
+        };
+    var physFactor = energyParams.physFactor;
+
+    var session = {
+      fixture: fixture,
+      competition: competition,
+      workRate: workRate,
+      posture: posture,
+      loadManagement: loadManagement && importance.loadMgmtEligible,
+      role: role,
+      importance: importance,
+      playerOvr: playerOvr,
+      playerPosition: state.player.position,
+      playerTeam: playerTeam,
+      oppTeam: oppTeam,
+      homeTeam: NSB.data.getTeamById(fixture.homeId),
+      awayTeam: NSB.data.getTeamById(fixture.awayId),
+      playerIsHome: fixture.isHome,
+
+      homeScore: 0,
+      awayScore: 0,
+      quarterScores: {
+        home: [0, 0, 0, 0],
+        away: [0, 0, 0, 0]
+      },
+      quarter: 1,
+      clockSec: 600, // 10:00 per FIBA quarter (300 in OT)
+      clock: '10:00',
+      elapsedMinutes: 0,
+      step: 0,
+      totalRegularMinutes: 40,
+      isOvertime: false,
+      clutchMode: false,
+      timeoutOffered: false,
+      pendingTimeoutPlay: null,
+
+      // Rotation & On-Court state
+      targetMinutes: targetMinutes,
+      rotationPlan: rotationPlan,
+      onCourt: startsOnCourt,
+      stintMinutes: 0,
+      benchCooldown: 0,
+      hotExtendMinutes: 0,
+      foulSitUntilQuarter: 0,
+      fouledOut: false,
+      subbedOffForGood: false,
+      teamFoulsMy: 0,
+      teamFoulsOpp: 0,
+      runTeam: null, // 'my' | 'opp'
+      runPoints: 0,
+
+      // Live Performance & Impact Buffs
+      rating: 6.0,
+      onFire: false,
+      hotStreak: 0,
+      coldStreak: 0,
+      benchMinutesConsecutive: 0,
+      playmakingBuff: 0, // boosts teammates' scoring on simulated possessions!
+      defenseBuff: 0,    // suppresses opponent scoring on simulated possessions!
+      halftimeTactic: null,
+      paused: false,
+      halftimeShown: false,
+      finished: false,
+      started: false,
+      possessionHome: fixture.isHome,
+      ballTargetX: 0.5,
+      minutesSinceKeyMoment: 0,
+      recentSituations: [],
+      activeMoment: null,
+      ticker: [],
+
+      stats: {
+        minutes: 0,
+        secondsPlayed: 0,
+        plusMinus: 0,
+        points: 0,
+        fgm: 0,
+        fga: 0,
+        made2: 0,
+        made3: 0,
+        att3: 0,
+        ftm: 0,
+        fta: 0,
+        assists: 0,
+        steals: 0,
+        blocks: 0,
+        rebounds: 0,
+        drives: 0,
+        turnovers: 0,
+        fouls: 0,
+        momentsTotal: 0,
+        momentsWon: 0,
+        clutchPoints: 0,
+        difficultyCounts: { 1: 0, 2: 0, 3: 0, 4: 0 }
+      },
+
+      playerSkills: effSkills,
+      startEnergy: state.player.energy,
+      energy: state.player.energy,
+      energyRecoveryCap: state.player.energy,
+      energyParams: energyParams,
+      fatigueLoad: state.player.fatigueLoad || 0,
+      freshBoost: Boolean(state.player.freshBoost),
+      physFactor: physFactor,
+      posWeights: dynamicProfile.weights,
+      archetype: dynamicProfile.archetype,
+      teamChem: (state.player.relations && state.player.relations.team) || 50,
+
+      getMyScore: function () {
+        return this.playerIsHome ? this.homeScore : this.awayScore;
+      },
+
+      getOppScore: function () {
+        return this.playerIsHome ? this.awayScore : this.homeScore;
+      },
+
+      getScoreDiff: function () {
+        return this.getMyScore() - this.getOppScore();
+      },
+
+      getPlayerStatusTag: function () {
+        if (this.fouledOut) return { label: 'EXCLUÍDO (5F)', cls: 'pill-red' };
+        if (!this.onCourt) return { label: 'NO BANCO', cls: 'pill-dark' };
+        if (this.onFire) return { label: 'EM CHAMAS 🔥', cls: 'pill-orange' };
+        if (this.coldStreak >= 2 || this.rating <= 4.8) return { label: 'FRIO ❄️', cls: 'pill-cyan' };
+        if (this.stats.fouls >= 4) return { label: '4 FALTAS ⚠️', cls: 'pill-red' };
+        return { label: 'EM CAMPO', cls: 'pill-green' };
+      },
+
+      setWorkRate: function (nextWr) {
+        if (this.workRate === nextWr) return;
+        this.workRate = nextWr;
+        var label = nextWr === 'hard' ? '🔥 DAR TUDO' : (nextWr === 'easy' ? '🐢 POUPAR' : '⚖️ NORMAL');
+        this.addLog('Intensidade ajustada para ' + label + '.', 'highlight');
+      },
+
+      setPosture: function (nextPosture) {
+        if (this.posture === nextPosture) return;
+        this.posture = nextPosture;
+        var label = nextPosture === 'star'
+          ? '👑 PROTAGONISTA (+Uso)'
+          : (nextPosture === 'collective' ? '🤝 COLETIVO (+Passe)' : '⚖️ EQUILIBRADO');
+        this.addLog('Postura ofensiva alterada para ' + label + '.', 'highlight');
+      },
+
+      drinkNrgInMatch: function (gain, fatigueClear) {
+        var before = this.energy;
+        this.energy = clamp(this.energy + gain, 0, 100);
+        // Raise recovery cap so bench rest respects mid-game drinks
+        this.energyRecoveryCap = Math.max(this.energyRecoveryCap || 0, this.energy);
+        if (fatigueClear && fatigueClear > 0) {
+          this.fatigueLoad = clamp((this.fatigueLoad || 0) - fatigueClear, 0, 100);
+        }
+        var actual = Math.round(this.energy - before);
+        this.addLog('⚡ Bebeste energia no banco! (+' + actual + '% Energia' + (fatigueClear ? ', -' + fatigueClear + ' Carga' : '') + ')', 'good');
+        return actual;
+      },
+
+      addLog: function (text, kind) {
+        var qLabel = this.quarter <= 4 ? ('Q' + this.quarter) : ('OT' + (this.quarter - 4));
+        this.ticker.unshift({
+          time: qLabel + ' ' + this.clock,
+          text: text,
+          kind: kind || 'normal'
+        });
+        if (this.ticker.length > 80) this.ticker.length = 80;
+      },
+
+      addPoints: function (forPlayerTeam, pts) {
+        if (pts <= 0) return;
+        var qIdx = this.quarter - 1;
+        while (this.quarterScores.home.length <= qIdx) {
+          this.quarterScores.home.push(0);
+          this.quarterScores.away.push(0);
+        }
+        if ((forPlayerTeam && this.playerIsHome) || (!forPlayerTeam && !this.playerIsHome)) {
+          this.homeScore += pts;
+          this.quarterScores.home[qIdx] += pts;
+        } else {
+          this.awayScore += pts;
+          this.quarterScores.away[qIdx] += pts;
+        }
+        if (this.onCourt) {
+          this.stats.plusMinus += forPlayerTeam ? pts : -pts;
+        }
+        var scorerTag = forPlayerTeam ? 'my' : 'opp';
+        if (this.runTeam === scorerTag) {
+          this.runPoints += pts;
+        } else {
+          this.runTeam = scorerTag;
+          this.runPoints = pts;
+        }
+      },
+
+      subIn: function (reason) {
+        if (this.onCourt || this.fouledOut) return;
+        this.onCourt = true;
+        this.stintMinutes = 0;
+        this.benchCooldown = 0;
+        this.addLog('🔄 ENTRAS EM CAMPO! ' + (reason || 'O treinador chama-te para o parquet.'), 'highlight');
+      },
+
+      subOut: function (reason, cooldownMins) {
+        if (!this.onCourt) return;
+        this.onCourt = false;
+        this.stintMinutes = 0;
+        this.benchCooldown = typeof cooldownMins === 'number' ? cooldownMins : 2;
+        this.addLog('🪑 SAÍSTE PARA O BANCO. ' + (reason || 'Tempo de descansar e recuperar fôlego.'), 'normal');
+      },
+
+      /**
+       * Coach AI rotation decisions at each minute/possession boundary.
+       */
+      evaluateCoachRotation: function () {
+        if (this.fouledOut || this.subbedOffForGood) {
+          this.onCourt = false;
+          return;
+        }
+
+        var diff = this.getScoreDiff();
+        var absDiff = Math.abs(diff);
+        var curMin = Math.min(40, Math.floor(this.elapsedMinutes) + 1);
+        var inClutch = this.clutchMode;
+        var isHot = Boolean(this.onFire);
+        var isCold = this.coldStreak >= 2 || this.rating <= 4.7;
+        var isHighRole = this.role.id === 'starter' || this.role.id === 'star' || this.role.id === 'franchise';
+
+        // 1. Foul Trouble protection (FIBA 5 fouls)
+        var foulTroubleNow =
+          (this.quarter === 1 && this.stats.fouls >= 2) ||
+          (this.quarter === 2 && this.stats.fouls >= 3) ||
+          (this.quarter === 3 && this.stats.fouls >= 4);
+        if (foulTroubleNow) {
+          this.foulSitUntilQuarter = Math.max(this.foulSitUntilQuarter, this.quarter + 1);
+          if (this.onCourt) {
+            this.subOut('⚠️ Problemas de faltas (' + this.stats.fouls + 'F) — o mister protege-te para mais tarde.', 4);
+          }
+          return;
+        }
+        if (this.quarter < this.foulSitUntilQuarter) {
+          return;
+        }
+
+        // 2. Garbage Time / Proving Cameo / DNP-Risk players
+        if (this.role.garbageTimeOnly) {
+          var gThresh = this.role.garbageThreshold || 20;
+          if (this.importance.level >= 4) gThresh += 5;
+          var garbageNow = (this.quarter === 4 && this.clockSec <= 360 && absDiff >= gThresh) ||
+            (this.quarter === 3 && absDiff >= gThresh + 8);
+          var easyLowGapMin = this.targetMinutes > 0 && this.quarter === 4 && this.clockSec <= 300 && absDiff >= 12;
+          var cameoWindow = this.role.provingCameo && isMinuteInPlan(this.rotationPlan, curMin);
+          var earnedStay = this.onCourt && (this.rating >= 6.8 || isHot) && this.energy >= 24 && this.stintMinutes < 11;
+
+          if (!this.onCourt && (cameoWindow || garbageNow || easyLowGapMin)) {
+            this.subIn(cameoWindow
+              ? '💪 Janela de oportunidade! O mister dá-te minutos para mostrares o que vales!'
+              : 'Jogo resolvido (' + (diff > 0 ? '+' : '') + diff + ') — o mister dá-te minutos de Garbage Time!');
+          } else if (this.onCourt && !cameoWindow && !garbageNow && !easyLowGapMin && !earnedStay) {
+            this.subOut('O jogo apertou — o treinador volta aos titulares.', 4);
+          }
+          return;
+        }
+
+        // 3. Exhaustion check
+        if (this.onCourt && this.energy <= 13 && !(inClutch && this.importance.level >= 4 && isHighRole)) {
+          this.subOut('😮‍💨 Energia crítica (' + Math.round(this.energy) + '%) — saída obrigatória para recuperar!', 3);
+          return;
+        }
+
+        // 4. Blowout / Load Management rest in late Q4
+        var blowoutMargin = this.loadManagement ? 11 : this.importance.blowoutMargin;
+        if (this.quarter === 4 && this.clockSec <= 260 && absDiff >= blowoutMargin) {
+          if (isHighRole && this.onCourt) {
+            this.subOut('🧹 Jogo decidido (' + (diff > 0 ? '+' : '') + diff + ') — titulares poupados nos minutos finais.', 10);
+            this.subbedOffForGood = true;
+            return;
+          }
+          if (!isHighRole && !this.onCourt && this.energy >= 25) {
+            this.subIn('Garbage time no 4.º quarto — oportunidade para mostrares serviço!');
+            return;
+          }
+        }
+
+        // 5. Overtime or Clutch Time: bring key / hot players IN!
+        if (inClutch || this.isOvertime) {
+          if (!this.onCourt && this.energy >= 18) {
+            var deservesClutch = isHighRole || (this.role.id === 'sixth_man' && this.rating >= 6.5) || (this.rating >= 7.8);
+            if (deservesClutch && !(this.loadManagement && this.importance.level <= 2 && diff > 4)) {
+              this.subIn('🔥 CLUTCH TIME! O treinador coloca-te em campo para decidir o jogo!');
+            }
+          }
+          return;
+        }
+
+        // 6. Immediate Performance Reactivity!
+        if (this.onCourt && isCold && this.stintMinutes >= 3) {
+          this.subOut('❄️ Sequência difícil (nota ' + this.rating.toFixed(1) + ') — o mister chama-te ao banco para acalmar.', 3);
+          return;
+        }
+
+        var plannedOn = isMinuteInPlan(this.rotationPlan, curMin);
+        var maxHotExt = isHighRole ? 4 : 2;
+
+        if (this.onCourt && !plannedOn) {
+          // Hot hand extends your stint (capped modestly for bench/6th man roles!)
+          if (isHot && this.energy >= 26 && this.hotExtendMinutes < maxHotExt && !this.loadManagement) {
+            this.hotExtendMinutes += 1;
+            if (this.hotExtendMinutes === 1) {
+              this.addLog('🔥 MÃO QUENTE! O treinador adia a substituição e deixa-te em campo!', 'good');
+            }
+            return;
+          }
+          this.hotExtendMinutes = 0;
+          this.subOut('Rotação programada do treinador (' + Math.round(this.stats.minutes) + ' min jogados).', 2);
+          return;
+        }
+
+        if (!this.onCourt && this.benchCooldown <= 0 && this.energy >= 26) {
+          // Early emergency call-up if team is trailing and you played well!
+          var earlyRescue = (this.quarter >= 3 && diff <= -7 && (isHighRole || this.rating >= 7.6) && !this.loadManagement && this.energy >= 38);
+          if (plannedOn || earlyRescue) {
+            this.subIn(earlyRescue
+              ? 'A equipa precisa de reação (' + diff + ' pts) — o mister chama-te mais cedo!'
+              : 'Regressas ao parquet na rotação da equipa!');
+          }
+        }
+      },
+
+      /**
+       * Computes offensive scoring probabilities per possession for both teams.
+       * When the player is ON COURT, their OVR, live rating, assists (playmaking), and defense
+       * exert STRONG, realistic influence on every simulated possession!
+       */
+      computePossessionProbs: function () {
+        var teamEdge = (this.playerTeam.rating - this.oppTeam.rating) * 0.0055;
+        var homeEdge = this.playerIsHome ? 0.012 : -0.012;
+
+        // Base ~0.48 per possession => ~1.09 pts/poss => ~80 pts across 74 possessions
+        var myProb = 0.478 + teamEdge + homeEdge;
+        var oppProb = 0.478 - teamEdge - homeEdge;
+
+        // Halftime tactical choice
+        if (this.halftimeTactic === 'defense') {
+          oppProb -= 0.028;
+          myProb -= 0.008;
+        } else if (this.halftimeTactic === 'pace') {
+          myProb += 0.018;
+          oppProb += 0.014;
+        } else if (this.halftimeTactic === 'teamplay') {
+          myProb += 0.024;
+        }
+
+        // STRONG On-Court Player Impact!
+        if (this.onCourt) {
+          // 1. Player OVR vs Team Rating (Playing well neutralizes negative OVR drag!)
+          var rawOvrLift = clamp((this.playerOvr - this.playerTeam.rating) * 0.0042, -0.065, 0.065);
+          var ovrLift = rawOvrLift;
+          if (rawOvrLift > 0 && this.rating < 5.6) {
+            ovrLift = rawOvrLift * 0.25;
+          } else if (rawOvrLift < 0 && this.rating >= 6.2) {
+            var overperform = clamp((this.rating - 6.0) / 1.5, 0, 1);
+            ovrLift = rawOvrLift * (1 - overperform * 0.88);
+          }
+          myProb += ovrLift;
+          oppProb -= ovrLift * 0.70;
+
+          // 2. Live In-Game Performance / Rating Swing (HIGH RELEVANCE — both positive & negative!)
+          var perfDelta = clamp(this.rating - 6.0, -3.0, 4.0);
+          var negBoost = perfDelta < 0 ? 1.45 : 1.0;
+          myProb += perfDelta * 0.017 * negBoost;
+          oppProb -= perfDelta * 0.015 * negBoost;
+
+          // 3. Playmaking Buff (Assists elevate teammates!) & Defensive Lockdown Buff
+          myProb += this.playmakingBuff;
+          oppProb -= this.defenseBuff;
+
+          // 4. Work Rate & Offensive Posture
+          if (this.workRate === 'hard') {
+            myProb += 0.012;
+            oppProb -= 0.012;
+          } else if (this.workRate === 'easy') {
+            myProb -= 0.012;
+            oppProb += 0.010;
+          }
+
+          if (this.posture === 'collective') {
+            myProb += 0.015;
+          } else if (this.posture === 'star' && this.rating < 5.7) {
+            myProb -= 0.022; // Hero-ball penalty when cold!
+          }
+
+          // 5. Fatigue & accumulated load penalties
+          if (this.energy < 20) {
+            myProb -= 0.038;
+            oppProb += 0.038;
+          } else if (this.energy < 35) {
+            myProb -= 0.015;
+            oppProb += 0.015;
+          }
+          if ((this.fatigueLoad || 0) >= 75) {
+            myProb -= 0.012;
+            oppProb += 0.012;
+          }
+        }
+
+        return {
+          myProb: clamp(myProb, 0.28, 0.72),
+          oppProb: clamp(oppProb, 0.26, 0.70)
+        };
+      },
+
+      /**
+       * Simulates a single background possession for one team (and realistic hybrid secondary stats
+       * when the player is onCourt, strictly scaled by the player's actual Key Moment efficiency!).
+       */
+      simulateSinglePossession: function (isMyOffense, allowHybridStats) {
+        var probs = this.computePossessionProbs();
+        var prob = isMyOffense ? probs.myProb : probs.oppProb;
+        var scored = 0;
+        var isFT = false;
+
+        if (Math.random() < 0.11) {
+          // Free throw trip (~11% of possessions)
+          isFT = true;
+          var ftMakeProb = clamp(0.68 + (isMyOffense ? (this.playerTeam.rating - 60) : (this.oppTeam.rating - 60)) * 0.003, 0.58, 0.86);
+          if (Math.random() < ftMakeProb) scored += 1;
+          if (Math.random() < ftMakeProb) scored += 1;
+        } else if (Math.random() < prob) {
+          scored = Math.random() < 0.30 ? 3 : 2;
+        }
+
+        if (scored > 0) {
+          this.addPoints(isMyOffense, scored);
+          this.possessionHome = isMyOffense ? this.playerIsHome : !this.playerIsHome;
+          this.ballTargetX = this.possessionHome ? 0.88 : 0.12;
+        } else {
+          this.possessionHome = isMyOffense ? !this.playerIsHome : this.playerIsHome;
+          this.ballTargetX = 0.28 + Math.random() * 0.44;
+        }
+
+        // Hybrid Secondary Stats while ON COURT (strictly gated by real performance!)
+        var note = null;
+        if (allowHybridStats && this.onCourt && !this.clutchMode) {
+          var realEff = this.stats.momentsTotal > 0
+            ? (this.stats.momentsWon / this.stats.momentsTotal)
+            : clamp(0.50 + (this.playerOvr - this.oppTeam.rating) * 0.008, 0.34, 0.70);
+          // Zero "free stats" if playing poorly; big reward if playing great!
+          var effScale = realEff < 0.35 ? 0.15 : (realEff < 0.50 ? 0.55 : (0.85 + (realEff - 0.50) * 1.45));
+          var roleUsage = this.role.usageRate || 0.24;
+          if (this.posture === 'star') roleUsage *= 1.24;
+          else if (this.posture === 'collective') roleUsage *= 0.85;
+
+          if (isMyOffense && scored > 0) {
+            // 1. Secondary Assist (Point Guards & Playmakers shine realistically: 5-11 AST/game!)
+            var isPG = this.playerPosition === 'PG';
+            var passRatio = this.playerSkills.passing / 99;
+            var astChance = (isPG ? 0.065 : 0.025) + passRatio * (isPG ? 0.145 : 0.065);
+            if (this.posture === 'collective') astChance *= 1.32;
+            else if (this.posture === 'star') astChance *= 0.68;
+            astChance *= effScale * (0.78 + (this.teamChem / 220));
+
+            // 2. Secondary Scoring (Cuts, Putbacks, FTs — tightened so 20+ PTS is genuinely earned!)
+            var scoreSkill = Math.max(this.playerSkills.shooting2, this.playerSkills.shooting3, this.playerSkills.dribbling) / 99;
+            var starBonus = (this.playerOvr >= 82 || this.onFire) ? 0.032 : 0;
+            var ptsChance = (roleUsage * 0.155 + scoreSkill * 0.075 + starBonus) * (realEff < 0.50 ? effScale * 0.55 : effScale);
+            if (isPG && this.posture === 'collective') ptsChance *= 0.62;
+            if (this.role.id === 'deep_bench' || this.role.garbageTimeOnly) ptsChance *= 0.45;
+
+            var roll = Math.random();
+            if (!isFT && roll < astChance) {
+              this.stats.assists += 1;
+              this.playmakingBuff = clamp(this.playmakingBuff + 0.010, 0, 0.075);
+              note = '🤝 Circulação perfeita! Assistes o colega para +' + scored + ' PTS (+1 AST).';
+            } else if (roll < astChance + ptsChance) {
+              this.stats.points += scored;
+              if (isFT) {
+                this.stats.ftm += scored;
+                this.stats.fta += 2;
+                note = '🎯 Sofres falta na penetração e convertes ' + scored + '/2 lances livres (+' + scored + ' PTS).';
+              } else {
+                this.stats.fgm += 1;
+                this.stats.fga += 1;
+                if (scored === 3) {
+                  this.stats.made3 += 1;
+                  this.stats.att3 += 1;
+                  note = '🔥 Recebes no canto e cravas um triplo em ritmo (+3 PTS)!';
+                } else {
+                  this.stats.made2 += 1;
+                  note = '⚡ Movimento sem bola perfeito — finalizas fácil no garrafão (+2 PTS)!';
+                }
+              }
+            }
+          } else if (!isMyOffense && scored === 0) {
+            // Defensive Rebound while on court (Centers & athletic players shine!)
+            var isCenter = this.playerPosition === 'C';
+            var rebSkill = (this.playerSkills.defense * 0.72 + (this.playerSkills.speed || 30) * 0.28) / 99;
+            var rebChance = ((isCenter ? 0.18 : 0.06) + rebSkill * (isCenter ? 0.22 : 0.10)) * clamp(effScale, 0.5, 1.3);
+            if (Math.random() < rebChance) {
+              this.stats.rebounds += 1;
+              note = '💪 Ganhas posição na tabela e agarras o ressalto defensivo (+1 REB)!';
+            }
+          }
+        }
+
+        return { scored: scored, isFT: isFT, note: note };
+      },
+
+      /**
+       * Decides whether a playable Key Moment triggers on this tick.
+       */
+      shouldTriggerKeyMoment: function (isClutchTick) {
+        if (!this.onCourt || this.fouledOut) return false;
+
+        // Hard safety spacing in regular time (never two back-to-back unless clutch/chain)
+        if (!isClutchTick && this.minutesSinceKeyMoment < 2) return false;
+
+        // Calculate dynamic Key Moment probability per on-court minute
+        var baseProb = 0.17 + (this.role.usageRate - 0.20) * 0.72; // ~0.16 bench -> ~0.29 franchise
+        if (this.workRate === 'hard') baseProb += 0.05;
+        else if (this.workRate === 'easy') baseProb -= 0.04;
+        if (this.posture === 'star') baseProb += 0.045;
+        if (this.onFire) baseProb += 0.07;
+        if (this.coldStreak >= 2) baseProb -= 0.06;
+
+        // Guarantee minimum action when on court for a while (prevents dry spells!)
+        if (!isClutchTick && this.minutesSinceKeyMoment >= 5) baseProb += 0.26;
+        if (!isClutchTick && this.minutesSinceKeyMoment >= 7) baseProb = 0.85;
+
+        // Cap total manual moments sensibly (5-11 regular + clutch!)
+        var maxRegular = this.role.id === 'franchise' ? 11 : (this.role.id === 'star' ? 10 : 9);
+        if (!isClutchTick && this.stats.momentsTotal >= maxRegular) return false;
+
+        if (isClutchTick) {
+          // In Clutch Time (possession-by-possession), stars command the ball!
+          var clutchProb = 0.34 + (this.role.usageRate - 0.22) * 1.1;
+          if (this.clockSec <= 25) clutchProb = 0.85;
+          if (this.minutesSinceKeyMoment < 1 && this.clockSec > 25) return false;
+          return Math.random() < clamp(clutchProb, 0.22, 0.88);
+        }
+
+        return Math.random() < clamp(baseProb, 0.14, 0.75);
+      },
+
+      createMomentContext: function (allocationOrType, isClutch, customClock) {
+        var pScore = this.getMyScore();
+        var oScore = this.getOppScore();
+        var sit = null;
+        var diffMeta = null;
+        var reasonTag = '';
+        var mType;
+
+        if (typeof allocationOrType === 'object' && allocationOrType && allocationOrType.situation) {
+          sit = allocationOrType.situation;
+          diffMeta = allocationOrType.difficultyMeta;
+          reasonTag = allocationOrType.reasonTag || '';
+          mType = sit.baseType;
+        } else {
+          mType = allocationOrType;
+        }
+
+        this.possessionHome = mType === 'defense' ? !this.playerIsHome : this.playerIsHome;
+        this.ballTargetX = this.possessionHome ? 0.84 : 0.16;
+
+        return {
+          type: mType,
+          situation: sit,
+          difficulty: sit ? sit.difficulty : 2,
+          difficultyMeta: diffMeta || (NSB.match.PLAY_DIFFICULTY_META && NSB.match.PLAY_DIFFICULTY_META[2]) || null,
+          reasonTag: reasonTag,
+          clutch: Boolean(isClutch),
+          quarter: this.quarter,
+          clock: customClock || this.clock,
+          scoreDiff: pScore - oScore,
+          homeShort: this.homeTeam.short,
+          awayShort: this.awayTeam.short,
+          homeScore: this.homeScore,
+          awayScore: this.awayScore,
+          homeColor: this.homeTeam.primary || '#F2541B',
+          awayColor: this.awayTeam.primary || '#1E5EFF',
+          playerIsHome: this.playerIsHome,
+          playerSkills: this.playerSkills,
+          energy: Math.round(this.energy),
+          opponentRating: this.oppTeam.rating,
+          hotHand: Boolean(this.onFire),
+          fouls: this.stats.fouls
+        };
+      },
+
+      advanceStep: function () {
+        if (this.finished || this.paused) return { event: 'none' };
+
+        // Tip-Off Announcement
+        if (!this.started) {
+          this.started = true;
+          if (NSB.core.audio) NSB.core.audio.whistle();
+          var compTxt = this.competition === 'cup'
+            ? '🏆 ' + this.importance.label + '! Bola ao ar — é a eliminar!'
+            : (this.competition === 'intl'
+              ? '🇵🇹 ' + this.importance.label + '! Hinos cantados e bola ao ar!'
+              : '🏀 Bola ao ar! ' + this.importance.starsText + ' ' + this.importance.label + '!');
+          this.addLog(compTxt, 'highlight');
+          if (!this.onCourt) {
+            this.addLog(
+              this.role.garbageTimeOnly
+                ? '🪑 Começas no fundo do banco (' + this.role.label + '). Só entras se o jogo ficar decidido.'
+                : '🪑 Começas no banco (' + this.role.label + ') — espera pela tua chamada na rotação!',
+              'normal'
+            );
+          } else if (this.loadManagement) {
+            this.addLog('🛡️ Gestão de Esforço ativa: limite previsto de ~' + this.targetMinutes + ' minutos.', 'highlight');
+          }
+        }
+
+        // Check entering Clutch Time (Last 2:30 of Q4 or OT with diff <= 8)
+        var inLateFinal = (this.quarter >= 4) && this.clockSec <= 150 && Math.abs(this.getScoreDiff()) <= 8;
+        if (inLateFinal && !this.clutchMode) {
+          this.clutchMode = true;
+          if (NSB.core.audio) NSB.core.audio.whistle();
+          this.addLog('🔥 CLUTCH TIME!! Últimos minutos renhidos — agora é posse a posse!', 'highlight');
+          this.evaluateCoachRotation();
+        } else if (this.clutchMode && Math.abs(this.getScoreDiff()) >= 12 && this.clockSec > 45) {
+          this.clutchMode = false;
+        }
+
+        // Time step: 60s in regular play, ~22s (1 possession) in Clutch Time!
+        var stepSec = this.clutchMode ? Math.min(this.clockSec, 20 + Math.floor(Math.random() * 6)) : Math.min(this.clockSec, 60);
+        if (stepSec <= 0) stepSec = 1;
+        var stepMin = stepSec / 60;
+
+        this.step += 1;
+        this.clockSec = Math.max(0, this.clockSec - stepSec);
+        this.clock = formatSecondsClock(this.clockSec);
+        this.elapsedMinutes += stepMin;
+
+        // Decay temporary buffs gently over time
+        this.playmakingBuff = Math.max(0, this.playmakingBuff - 0.008 * stepMin);
+        this.defenseBuff = Math.max(0, this.defenseBuff - 0.008 * stepMin);
+
+        // Track minutes played & energy drain/recovery
+        if (this.onCourt) {
+          this.benchMinutesConsecutive = 0;
+          this.stats.secondsPlayed += stepSec;
+          this.stats.minutes = Math.round(this.stats.secondsPlayed / 60);
+          this.stintMinutes += stepMin;
+          this.minutesSinceKeyMoment += stepMin;
+
+          var drainPerMin = (this.energyParams && this.energyParams.drainRates[this.workRate]) ||
+            (this.workRate === 'hard' ? 2.50 : (this.workRate === 'easy' ? 1.35 : 1.95));
+          if (this.halftimeTactic === 'pace') drainPerMin *= 1.15;
+          this.energy = clamp(this.energy - drainPerMin * stepMin * this.physFactor, 5, 100);
+        } else {
+          // Active energy recovery while resting on the bench — sitting 2+ mins cools down Hot Hand!
+          this.benchMinutesConsecutive += stepMin;
+          if (this.onFire && this.benchMinutesConsecutive >= 2.0) {
+            this.onFire = false;
+            this.hotStreak = Math.max(0, this.hotStreak - 1);
+            this.addLog('🧯 Arrefeceste no banco — perdeste o ritmo "Em Chamas".', 'normal');
+          }
+          this.benchCooldown = Math.max(0, this.benchCooldown - stepMin);
+          var benchRec = (this.energyParams && this.energyParams.benchRecPerMin) || (this.freshBoost ? 0.45 : 0.30);
+          var cap = Math.max(this.energy, Math.min(100, this.energyRecoveryCap || this.startEnergy));
+          this.energy = clamp(this.energy + benchRec * stepMin, 5, cap);
+        }
+
+        // Evaluate Coach Rotation (only on minute boundaries or clutch start)
+        if (!this.clutchMode || this.clockSec === 120 || this.clockSec === 60) {
+          this.evaluateCoachRotation();
+        }
+
+        // Interactive Coach Timeout in final 45s of a close game!
+        if (this.clutchMode && !this.timeoutOffered && this.onCourt && this.clockSec <= 46 && this.clockSec >= 10 && Math.abs(this.getScoreDiff()) <= 5) {
+          this.timeoutOffered = true;
+          this.paused = true;
+          if (NSB.core.audio) NSB.core.audio.whistle();
+          this.addLog('⏱️ DESCONTO DE TEMPO! O mister reúne a equipa no banco para desenhar a jogada decisiva!', 'highlight');
+          return {
+            event: 'timeout',
+            context: {
+              clock: this.clock,
+              quarter: this.quarter,
+              scoreDiff: this.getScoreDiff(),
+              homeShort: this.homeTeam.short,
+              awayShort: this.awayTeam.short,
+              homeScore: this.homeScore,
+              awayScore: this.awayScore
+            }
+          };
+        }
+
+        // Pending Timeout Play triggers immediately after coach timeout!
+        if (this.pendingTimeoutPlay && this.onCourt) {
+          var chosenPlay = this.pendingTimeoutPlay;
+          this.pendingTimeoutPlay = null;
+          this.paused = true;
+          this.minutesSinceKeyMoment = 0;
+          var forcedToId = chosenPlay === 'iso'
+            ? (this.getScoreDiff() <= -3 ? 'deep_logo_3_double' : 'clutch_hero_iso')
+            : (chosenPlay === 'pick_and_roll' ? 'pnr_blitz_trap' : 'lockdown_star_iso');
+          var toAlloc = NSB.match.playDirector
+            ? NSB.match.playDirector.selectSituation(this, { forcedId: forcedToId, isClutch: true, reasonTag: 'Jogada desenhada no Desconto de Tempo!' })
+            : (chosenPlay === 'iso' ? 'triple_threat' : (chosenPlay === 'pick_and_roll' ? 'pick_and_roll' : 'defense'));
+          this.activeMoment = this.createMomentContext(toAlloc, true, this.clock);
+          var toDiffTag = this.activeMoment.difficultyMeta ? ('[' + this.activeMoment.difficultyMeta.stars + '] ') : '';
+          this.addLog('🔥 ' + toDiffTag + 'JOGADA DE DESCONTO DE TEMPO! ' + (this.activeMoment.situation ? this.activeMoment.situation.label : ''), 'highlight');
+          return { event: 'key_moment', context: this.activeMoment };
+        }
+
+        // Tactical Intentional Foul Free Throws in final 28s when leading by 1-4!
+        if (this.clutchMode && this.onCourt && this.clockSec <= 28 && this.clockSec >= 4 && this.getScoreDiff() >= 1 && this.getScoreDiff() <= 4 && Math.random() < 0.65) {
+          this.paused = true;
+          this.minutesSinceKeyMoment = 0;
+          var ftAlloc = NSB.match.playDirector
+            ? NSB.match.playDirector.selectSituation(this, { forcedId: 'clutch_freethrows', isClutch: true, reasonTag: 'Falta tática nos últimos segundos!' })
+            : 'freethrow';
+          this.activeMoment = this.createMomentContext(ftAlloc, true, this.clock);
+          this.addLog('🚨 [★★★★] FALTA TÁTICA! Lances livres sob pressão máxima!', 'highlight');
+          return { event: 'key_moment', context: this.activeMoment };
+        }
+
+        // Check Key Moment Trigger (replaces ONLY 1 possession, not the whole minute!)
+        var triggeredKM = this.shouldTriggerKeyMoment(this.clutchMode);
+        if (triggeredKM) {
+          this.paused = true;
+          this.minutesSinceKeyMoment = 0;
+
+          var alloc;
+          if (NSB.match.playDirector) {
+            var dirOverrides = { isClutch: this.clutchMode, allowFreeThrow: true };
+            if (this.clutchMode && this.clockSec <= 18 && this.getScoreDiff() <= 0) {
+              dirOverrides.onlyOffense = true;
+              dirOverrides.allowFreeThrow = false;
+              dirOverrides.minDifficulty = 3;
+            }
+            alloc = NSB.match.playDirector.selectSituation(this, dirOverrides);
+          } else {
+            alloc = pickWeightedMoment(this.posWeights, {
+              allowFreeThrow: true,
+              ftProb: this.clutchMode ? 0.14 : 0.08,
+              posture: this.posture,
+              halftimeTactic: this.halftimeTactic
+            });
+          }
+
+          var resolvedType = (typeof alloc === 'object' && alloc.situation) ? alloc.situation.baseType : alloc;
+
+          // Simulate the OTHER side's possession of this minute so Key Moments don't erase opponent offense!
+          if (!this.clutchMode) {
+            if (resolvedType === 'defense') {
+              this.simulateSinglePossession(true, false);
+            } else {
+              this.simulateSinglePossession(false, false);
+            }
+          }
+
+          this.activeMoment = this.createMomentContext(alloc, this.clutchMode, this.clock);
+          var dMeta = this.activeMoment.difficultyMeta;
+          var sObj = this.activeMoment.situation;
+          var dTag = dMeta ? ('[' + dMeta.stars + ' ' + dMeta.label + '] ') : '';
+          var sitName = sObj ? sObj.label : 'JOGADA CHAVE';
+          this.addLog(
+            (this.clutchMode ? '🔥 ' : '⚡ ') + dTag + sitName + (this.activeMoment.reasonTag ? ' — ' + this.activeMoment.reasonTag : ''),
+            'highlight'
+          );
+          return { event: 'key_moment', context: this.activeMoment };
+        }
+
+        // Normal Simulation Tick (Possessions!)
+        if (this.clutchMode) {
+          // 1 single alternating possession in Clutch Time
+          var myPossNow = this.step % 2 === 1;
+          var cRes = this.simulateSinglePossession(myPossNow, false);
+          if (cRes.scored > 0) {
+            var teamShort = myPossNow ? this.playerTeam.short : this.oppTeam.short;
+            this.addLog(
+              (myPossNow ? '🏀 ' : '⚠️ ') + teamShort + ' marca +' + cRes.scored + (cRes.isFT ? ' (Lances Livres)' : '') + ' em posse tensa! (' + this.homeScore + '-' + this.awayScore + ')',
+              myPossNow ? 'good' : 'bad'
+            );
+          } else {
+            this.addLog('Defesa sólida! Lançamento contestado falha no momento decisivo.');
+          }
+        } else {
+          // Full minute: ~2 possessions per team (1.85 avg => realistic 74 poss/game, 75-92 pts!)
+          var myTotal = 0;
+          var oppTotal = 0;
+          var hybridNote = null;
+          var possCount = Math.random() < 0.85 ? 2 : 1;
+
+          for (var pIdx = 0; pIdx < possCount; pIdx++) {
+            var rMy = this.simulateSinglePossession(true, !hybridNote);
+            myTotal += rMy.scored;
+            if (rMy.note) hybridNote = rMy.note;
+
+            var rOpp = this.simulateSinglePossession(false, !hybridNote);
+            oppTotal += rOpp.scored;
+            if (rOpp.note) hybridNote = rOpp.note;
+          }
+
+          if (hybridNote) {
+            this.addLog(hybridNote, 'good');
+          } else if (this.runPoints >= 8 && (myTotal > 0 || oppTotal > 0)) {
+            var runShort = this.runTeam === 'my' ? this.playerTeam.short : this.oppTeam.short;
+            this.addLog('🔥 PARCIAL DE ' + this.runPoints + '-0 para ' + runShort + '!', this.runTeam === 'my' ? 'good' : 'bad');
+          } else if (myTotal > 0 && oppTotal > 0) {
+            this.addLog('Troca de cestos: ' + this.playerTeam.short + ' (+' + myTotal + ') e ' + this.oppTeam.short + ' (+' + oppTotal + ').');
+          } else if (myTotal > 0) {
+            this.addLog(this.playerTeam.short + ' converte +' + myTotal + ' pts em ataque organizado.');
+          } else if (oppTotal > 0) {
+            this.addLog(this.oppTeam.short + ' marca +' + oppTotal + ' pts.');
+          } else {
+            var ambient = NSB.data.AMBIENT_PLAYS[Math.floor(Math.random() * NSB.data.AMBIENT_PLAYS.length)];
+            this.addLog(ambient);
+          }
+        }
+
+        // Quarter End / Halftime / Overtime / Final Buzzer Check
+        if (this.clockSec <= 0) {
+          return this.handlePeriodEnd();
+        }
+
+        return { event: 'tick' };
+      },
+
+      handlePeriodEnd: function () {
+        if (this.quarter === 1) {
+          this.quarter = 2;
+          this.clockSec = 600;
+          this.clock = '10:00';
+          this.teamFoulsMy = 0;
+          this.teamFoulsOpp = 0;
+          this.addLog('Fim do 1.º Quarto (' + this.homeScore + '-' + this.awayScore + '). Arranca o 2.º Quarto!', 'highlight');
+          this.evaluateCoachRotation();
+          return { event: 'tick' };
+        }
+
+        if (this.quarter === 2 && !this.halftimeShown) {
+          this.halftimeShown = true;
+          this.paused = true;
+          if (NSB.core.audio) NSB.core.audio.whistle();
+          this.addLog('⏸️ INTERVALO! ' + this.homeTeam.short + ' ' + this.homeScore + ' - ' + this.awayScore + ' ' + this.awayTeam.short + '.', 'highlight');
+          return { event: 'halftime' };
+        }
+
+        if (this.quarter === 3) {
+          this.quarter = 4;
+          this.clockSec = 600;
+          this.clock = '10:00';
+          this.teamFoulsMy = 0;
+          this.teamFoulsOpp = 0;
+          this.addLog('Início do 4.º e último Quarto! (' + this.homeScore + '-' + this.awayScore + ')', 'highlight');
+          this.evaluateCoachRotation();
+          return { event: 'tick' };
+        }
+
+        // End of Q4 or OT!
+        if (this.homeScore === this.awayScore) {
+          if (this.quarter < 6) {
+            // REAL PLAYABLE 5-MINUTE OVERTIME!
+            this.quarter += 1;
+            this.isOvertime = true;
+            this.clutchMode = true;
+            this.timeoutOffered = false;
+            this.clockSec = 300;
+            this.clock = '05:00';
+            this.quarterScores.home.push(0);
+            this.quarterScores.away.push(0);
+            if (NSB.core.audio) NSB.core.audio.whistle();
+            this.addLog('🚨 EMPATE!! VAMOS A PROLONGAMENTO (OT' + (this.quarter - 4) + ' · 5:00)!', 'highlight');
+            this.evaluateCoachRotation();
+            return { event: 'tick' };
+          } else {
+            // Sudden tiebreak after 2OT
+            var otWin = Math.random() < clamp(0.5 + (this.rating - 6.0) * 0.12, 0.25, 0.82);
+            this.addPoints(otWin, 2);
+            this.addLog(
+              otWin ? 'BUZZER BEATER NO 2.º PROLONGAMENTO!! Vitória épica!' : 'Cesto rival no último segundo do 2.º prolongamento!',
+              otWin ? 'good' : 'bad'
+            );
+          }
+        }
+
+        this.finished = true;
+        if (NSB.core.audio) NSB.core.audio.buzzer();
+        this.addLog('🔔 BUZZER FINAL! ' + this.homeTeam.short + ' ' + this.homeScore + ' - ' + this.awayScore + ' ' + this.awayTeam.short + '!', 'highlight');
+        return { event: 'finished', result: this.buildFinalResult() };
+      },
+
+      resumeFromHalftime: function (tacticChoice) {
+        this.halftimeTactic = tacticChoice || null;
+        this.quarter = 3;
+        this.clockSec = 600;
+        this.clock = '10:00';
+        this.teamFoulsMy = 0;
+        this.teamFoulsOpp = 0;
+        // Small halftime recovery (never pushes energy above recovery cap) — break also cools off Hot Hand!
+        var htGain = (this.energyParams && this.energyParams.halftimeRec) || (this.freshBoost ? 6 : 3);
+        var htCap = Math.max(this.energy, Math.min(100, this.energyRecoveryCap || this.startEnergy));
+        var beforeHt = this.energy;
+        this.energy = clamp(this.energy + htGain, 5, htCap);
+        var actualHtGain = Math.round(this.energy - beforeHt);
+        this.onFire = false;
+        this.hotStreak = Math.min(1, this.hotStreak);
+        this.paused = false;
+
+        var tacticMsg = tacticChoice === 'defense'
+          ? '🛡️ Ajuste de intervalo: Pressão Defensiva (-eficácia rival)!'
+          : (tacticChoice === 'pace'
+            ? '⚡ Ajuste de intervalo: Acelerar Ritmo (+transições e contra-ataques)!'
+            : (tacticChoice === 'teamplay'
+              ? '🤝 Ajuste de intervalo: Jogo Coletivo (+eficácia da equipa e passes)!'
+              : 'Início do 3.º Quarto! (+' + actualHtGain + '% Energia recuperada no intervalo)'));
+        this.addLog(tacticMsg, 'highlight');
+        this.evaluateCoachRotation();
+      },
+
+      applyTimeoutChoice: function (choiceId) {
+        this.pendingTimeoutPlay = choiceId || 'iso';
+        this.paused = false;
+        var label = choiceId === 'iso'
+          ? '🎯 Plano definido: Isolamento para ti!'
+          : (choiceId === 'pick_and_roll'
+            ? '🧠 Plano definido: Pick & Roll — lê a defesa!'
+            : '🛡️ Plano definido: Pressão Defensiva total!');
+        this.addLog(label, 'highlight');
+      },
+
+      resolveKeyMoment: function (kmResult) {
+        var mType = this.activeMoment ? this.activeMoment.type : 'shoot2';
+        var isClutch = Boolean(this.activeMoment && this.activeMoment.clutch);
+        var diffTier = (this.activeMoment && this.activeMoment.difficulty) || 2;
+        var diffMeta = (this.activeMoment && this.activeMoment.difficultyMeta) || { rewardMult: 1.0, missPenaltyMult: 1.0, momentumMult: 1.0 };
+
+        var wasOnFire = this.onFire;
+        this.stats.momentsTotal += 1;
+        if (this.stats.difficultyCounts && typeof this.stats.difficultyCounts[diffTier] === 'number') {
+          this.stats.difficultyCounts[diffTier] += 1;
+        }
+        if (kmResult.success) {
+          this.stats.momentsWon += 1;
+          this.hotStreak += 1;
+          this.coldStreak = 0;
+          if (this.hotStreak >= 3 || (this.hotStreak >= 2 && this.rating >= 7.6)) {
+            this.onFire = true;
+          }
+        } else {
+          // ONE miss immediately extinguishes "Em Chamas"!
+          this.coldStreak += 1;
+          this.hotStreak = 0;
+          this.onFire = false;
+        }
+
+        // Detailed Box Score tracking
+        var ownPts = (kmResult.points && !kmResult.assist) ? kmResult.points : 0;
+        this.stats.points += ownPts;
+        if (isClutch && ownPts > 0) this.stats.clutchPoints += ownPts;
+
+        if (mType === 'freethrow') {
+          this.stats.fta += 2;
+          this.stats.ftm += ownPts;
+        } else if (kmResult.drawnFoul) {
+          this.stats.fta += 2;
+          this.stats.ftm += ownPts;
+          this.teamFoulsOpp += 1;
+        } else if (mType !== 'defense' && !kmResult.assist) {
+          if (kmResult.made2 || kmResult.made3) {
+            this.stats.fgm += 1;
+            this.stats.fga += 1;
+            if (kmResult.made3) this.stats.att3 += 1;
+          } else if (kmResult.turnover || kmResult.foulType === 'offensive_foul') {
+            this.stats.turnovers += 1;
+          } else if (kmResult.shotAttempt || mType === 'shoot2' || mType === 'shoot3' || mType === 'open_3' || mType === 'open_layup' || mType === 'fastbreak') {
+            this.stats.fga += 1;
+            if (kmResult.shotIs3 || mType === 'shoot3' || mType === 'open_3') this.stats.att3 += 1;
+          } else if (!kmResult.success && (mType === 'pass' || mType === 'drive')) {
+            this.stats.turnovers += 1;
+          }
+        }
+
+        this.stats.made2 += kmResult.made2 || 0;
+        this.stats.made3 += kmResult.made3 || 0;
+        this.stats.assists += kmResult.assist || 0;
+        this.stats.steals += kmResult.steal || 0;
+        this.stats.blocks += kmResult.block || 0;
+        this.stats.rebounds += kmResult.rebound || 0;
+        this.stats.drives += kmResult.drive || 0;
+
+        // Apply Score & Dynamic On-Court Buffs (scaled by Situation Difficulty Momentum!)
+        var momMult = diffMeta.momentumMult || 1.0;
+        if (kmResult.points > 0) {
+          this.addPoints(true, kmResult.points);
+          if (kmResult.assist) {
+            this.playmakingBuff = clamp(this.playmakingBuff + 0.032 * momMult, 0, 0.085);
+          }
+        } else if (mType === 'defense') {
+          if (kmResult.success) {
+            this.defenseBuff = clamp(this.defenseBuff + 0.036 * momMult, 0, 0.09);
+          } else {
+            var oppPts = typeof kmResult.oppPoints === 'number' ? kmResult.oppPoints : 2;
+            if (oppPts > 0) {
+              this.addPoints(false, oppPts);
+            }
+            // Guaranteed referee whistle (pump fake / reach-in foul) OR residual reckless foul risk!
+            var foulCalled = Boolean(kmResult.foulGuaranteed) || (Boolean(kmResult.committedFoul) && Math.random() < 0.65);
+            if (foulCalled) {
+              this.stats.fouls += 1;
+              this.teamFoulsMy += 1;
+              var foulKindTxt = kmResult.foulType === 'and_one'
+                ? '🚨 AND-ONE!! Falta + cesto (+3 PTS rival) — ' + this.stats.fouls + '/5 faltas!'
+                : (kmResult.foulType === 'shooting_foul'
+                  ? '🚨 FALTA DE LANÇAMENTO (' + this.stats.fouls + '/5)! Lances livres para o rival (+' + oppPts + ' PTS)!'
+                  : (kmResult.foulType === 'reach_in'
+                    ? '🚨 FALTA DE ROUBO (' + this.stats.fouls + '/5)! Contacto ilegal no drible!'
+                    : '🚨 FALTA PESSOAL (' + this.stats.fouls + '/5)! Cuidado com os problemas de faltas!'));
+              this.addLog(foulKindTxt, 'bad');
+              if (this.stats.fouls >= 5) {
+                this.fouledOut = true;
+                this.onCourt = false;
+                this.addLog('🟥 5.ª FALTA!! Foste EXCLUÍDO da partida!', 'bad');
+              }
+            }
+          }
+        } else if (!kmResult.success && (kmResult.foulGuaranteed || kmResult.committedFoul)) {
+          // Offensive foul (Charge on Euro-Step / 1v1 Drive) -> personal foul + turnover!
+          this.stats.fouls += 1;
+          this.teamFoulsMy += 1;
+          this.addLog('🚨 FALTA ATACANTE (' + this.stats.fouls + '/5)! Posse perdida para o adversário!', 'bad');
+          if (this.stats.fouls >= 5) {
+            this.fouledOut = true;
+            this.onCourt = false;
+            this.addLog('🟥 5.ª FALTA!! Foste EXCLUÍDO da partida!', 'bad');
+          }
+        }
+
+        var clutchMult = isClutch ? 1.35 : 1.0;
+        var diffMult = kmResult.ratingDelta >= 0 ? (diffMeta.rewardMult || 1.0) : (diffMeta.missPenaltyMult || 1.0);
+        // Balanced rating curve: tough shots reward BIG and penalize gently; easy misses hurt more!
+        var delta = (kmResult.ratingDelta >= 0 ? kmResult.ratingDelta * 0.60 : kmResult.ratingDelta * 1.15) * clutchMult * diffMult;
+        if (kmResult.assist) delta += 0.10 * (diffMeta.rewardMult || 1.0);
+        if (mType === 'defense' && kmResult.success) delta += 0.10 * (diffMeta.rewardMult || 1.0);
+
+        this.rating = clamp(
+          Math.round((this.rating + delta) * 10) / 10,
+          3.0,
+          10.0
+        );
+
+        this.addLog(kmResult.commentary, kmResult.success ? 'good' : 'bad');
+
+        if (!wasOnFire && this.onFire) {
+          this.addLog('🔥 ESTÁS EM CHAMAS! A equipa confia em ti e a defesa rival vai apertar a marcação!', 'highlight');
+        } else if (wasOnFire && !this.onFire) {
+          this.addLog('🧯 Esfriaste! O erro apagou a mão quente.', 'normal');
+        }
+
+        // Chained Reward: Steal / Block triggers immediate Fast-Break!
+        if (kmResult.triggersFastbreak && !this.finished && !this.fouledOut) {
+          var fbId = (this.playerPosition === 'PG' && Math.random() < 0.45) ? 'fastbreak_2v1' : 'fastbreak_1v0';
+          var fbAlloc = NSB.match.playDirector
+            ? NSB.match.playDirector.selectSituation(this, { forcedId: fbId, isClutch: isClutch, reasonTag: 'Saída rápida após roubo de bola!' })
+            : 'fastbreak';
+          this.activeMoment = this.createMomentContext(fbAlloc, isClutch, this.clock);
+          this.activeMoment.fromSteal = true;
+          this.paused = true;
+          this.addLog('⚡ CONTRA-ATAQUE EM TRANSIÇÃO!! Sais disparado para o cesto!', 'highlight');
+          return { event: 'chain_moment', context: this.activeMoment };
+        }
+
+        this.activeMoment = null;
+        this.paused = false;
+
+        // Check immediate coach reaction (foul trouble / cold streak)
+        this.evaluateCoachRotation();
+
+        if (this.clockSec <= 0) {
+          return this.handlePeriodEnd();
+        }
+
+        return { event: 'resumed' };
+      },
+
+      buildFinalResult: function () {
+        var playerScore = this.getMyScore();
+        var oppScore = this.getOppScore();
+        var didPlay = this.stats.secondsPlayed >= 30 || this.stats.momentsTotal > 0;
+        var mins = didPlay ? Math.max(1, Math.round(this.stats.secondsPlayed / 60)) : 0;
+        this.stats.minutes = mins;
+
+        var ddCount = 0;
+        if (this.stats.points >= 10) ddCount += 1;
+        if (this.stats.assists >= 10) ddCount += 1;
+        if (this.stats.rebounds >= 10) ddCount += 1;
+        if (this.stats.steals >= 10) ddCount += 1;
+
+        var eff = this.stats.momentsTotal > 0 ? (this.stats.momentsWon / this.stats.momentsTotal) : 0.55;
+
+        return {
+          fixture: this.fixture,
+          competition: this.competition,
+          workRate: this.workRate,
+          posture: this.posture,
+          loadManagement: this.loadManagement,
+          role: this.role,
+          importance: this.importance,
+          didNotPlay: !didPlay,
+          fouledOut: this.fouledOut,
+          wentToOvertime: this.isOvertime,
+          quarterScores: this.quarterScores,
+          homeScore: this.homeScore,
+          awayScore: this.awayScore,
+          playerScore: playerScore,
+          oppScore: oppScore,
+          won: playerScore > oppScore,
+          rating: didPlay ? this.rating : 6.0,
+          efficiency: eff,
+          doubleDouble: ddCount >= 2,
+          tripleDouble: ddCount >= 3,
+          endEnergy: Math.round(this.energy),
+          stats: this.stats
+        };
+      }
+    };
+
+    return session;
+  };
+})(window.NSB);

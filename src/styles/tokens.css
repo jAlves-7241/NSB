@@ -1,0 +1,59 @@
+/* ==========================================================================
+   NEW STAR BASKET — Broadcast Ticket & Magazine Design Tokens (v2.0)
+   Inspired by Sports TV Broadcast × Editorial Magazine × Classic NSS
+   ========================================================================== */
+
+:root {
+  /* Typography */
+  --font-display: 'Barlow Condensed', 'Impact', 'Arial Narrow', system-ui, sans-serif;
+  --font-pixel: 'Barlow Condensed', 'Impact', 'Arial Narrow', system-ui, sans-serif;
+  --font-ui: 'Barlow', 'Segoe UI', system-ui, -apple-system, sans-serif;
+
+  /* Core Surfaces */
+  --bg-stage: #14161D;
+  --bg-app: #F4F1EA;
+  --bg-app-alt: #EAE5D9;
+  --surface-paper: #FFFFFF;
+  --surface-paper-dark: #F4F1EA;
+  --surface-card: #FFFFFF;
+  --surface-navy: #12141A;
+  --surface-navy-light: #1F2430;
+  --surface-ink: #12141A;
+
+  /* Borders & Crisp Editorial Hard Shadows */
+  --border-ink: #12141A;
+  --border-subtle: #DCD6C8;
+  --shadow-hard: 4px 4px 0px #12141A;
+  --shadow-hard-sm: 3px 3px 0px #12141A;
+  --shadow-inset: none;
+
+  /* Text */
+  --text-dark: #12141A;
+  --text-muted: #5C6370;
+  --text-light: #FFFFFF;
+  --text-light-muted: #A3AAB8;
+
+  /* Broadcast Basketball Accents */
+  --orange: #F2541B;
+  --orange-dark: #C93E0D;
+  --gold: #FACC15;
+  --gold-dark: #D99B08;
+  --hardwood: #E7B87B;
+  --hardwood-dark: #C9914C;
+  --green: #16A34A;
+  --green-dark: #11803A;
+  --red: #DC2626;
+  --red-dark: #A61515;
+  --cyan: #1E5EFF;
+  --cyan-dark: #1344C7;
+  --purple: #7C3AED;
+
+  /* Sharp Editorial Geometry */
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+
+  /* Layout metrics */
+  --topbar-h: 58px;
+  --bottomnav-h: 58px;
+}

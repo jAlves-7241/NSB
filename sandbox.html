@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>New Star Basket — Laboratório de Situações (Sandbox)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;0,800;0,900;1,800&family=Barlow:wght@500;600;700;800&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="src/styles/tokens.css" />
+  <link rel="stylesheet" href="src/styles/base.css" />
+  <link rel="stylesheet" href="src/styles/screens.css" />
+  <link rel="stylesheet" href="src/styles/match-and-minigames.css" />
+
+  <style>
+    body {
+      background: #0B0D12;
+      color: #F1F5F9;
+      margin: 0;
+      padding: 14px;
+      font-family: var(--font-body, 'Barlow', sans-serif);
+      min-height: 100vh;
+    }
+
+    .sb-shell {
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+
+    .sb-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: #141822;
+      border: 2px solid #000;
+      box-shadow: 4px 4px 0 #000;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+    }
+
+    .sb-title {
+      font-family: var(--font-display, 'Barlow Condensed', sans-serif);
+      font-size: 22px;
+      font-weight: 900;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      color: #FACC15;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .sb-grid {
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 14px;
+      align-items: start;
+    }
+
+    @media (max-width: 860px) {
+      .sb-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .sb-panel {
+      background: #141822;
+      border: 2px solid #000;
+      box-shadow: 4px 4px 0 #000;
+      padding: 12px;
+    }
+
+    .sb-filters {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+
+    .sb-filter-btn {
+      background: #1E2433;
+      color: #CBD5E1;
+      border: 1.5px solid #334155;
+      padding: 4px 8px;
+      font-family: var(--font-display);
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      text-transform: uppercase;
+    }
+
+    .sb-filter-btn.active {
+      background: var(--orange, #F2541B);
+      color: #FFF;
+      border-color: #000;
+    }
+
+    .sb-list {
+      max-height: 410px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-right: 4px;
+    }
+
+    .sb-item {
+      background: #1B2130;
+      border: 2px solid #2A3346;
+      padding: 8px 10px;
+      cursor: pointer;
+      text-align: left;
+      color: #F1F5F9;
+      transition: border-color 0.1s ease, background 0.1s ease;
+    }
+
+    .sb-item:hover {
+      border-color: #FACC15;
+      background: #222A3D;
+    }
+
+    .sb-item.selected {
+      border-color: #F2541B;
+      background: #272025;
+      box-shadow: 3px 3px 0 #000;
+    }
+
+    .sb-item-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 3px;
+    }
+
+    .sb-item-name {
+      font-family: var(--font-display);
+      font-size: 15px;
+      font-weight: 900;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+    }
+
+    .sb-item-desc {
+      font-size: 11.5px;
+      color: #94A3B8;
+      line-height: 1.3;
+    }
+
+    .sb-params-box {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1.5px dashed #334155;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 12px;
+    }
+
+    .sb-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .sb-preset-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+    }
+
+    .sb-guide {
+      background: #1B2333;
+      border: 2px solid #38BDF8;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+
+    .sb-guide-title {
+      font-family: var(--font-display);
+      font-size: 16px;
+      font-weight: 900;
+      color: #38BDF8;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .sb-guide-body {
+      font-size: 12.5px;
+      color: #E2E8F0;
+      line-height: 1.45;
+    }
+
+    .sb-guide-body ul {
+      margin: 5px 0 0 16px;
+      padding: 0;
+    }
+
+    .sb-guide-body li {
+      margin-bottom: 3px;
+    }
+
+    .sb-stage-wrap {
+      position: relative;
+      width: 100%;
+      height: 540px;
+      background: #0E1016;
+      border: 2.5px solid #000;
+      box-shadow: 4px 4px 0 #000;
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+
+    .sb-stage-wrap.mobile-preview {
+      max-width: 390px;
+      height: 610px;
+      margin: 0 auto 10px;
+    }
+
+    /* Enable thumb-pad when mobile-preview is active */
+    .sb-stage-wrap.mobile-preview .km-overlay {
+      padding: 0;
+      gap: 0;
+    }
+    .sb-stage-wrap.mobile-preview .km-header {
+      padding: 8px 10px;
+      background: #12141A;
+      border-bottom: 2px solid var(--orange);
+    }
+    .sb-stage-wrap.mobile-preview .km-stage-area {
+      flex: 0 1 auto;
+      min-height: 0;
+      container-type: normal;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0E1016;
+    }
+    .sb-stage-wrap.mobile-preview .km-court-fit {
+      width: min(100%, calc(58cqh * 340 / 312));
+      height: auto;
+      max-height: none;
+      aspect-ratio: 340 / 312;
+      border-left: none;
+      border-right: none;
+      box-shadow: none;
+      margin: 0 auto !important;
+    }
+    .sb-stage-wrap.mobile-preview .km-thumb-pad {
+      display: flex;
+      min-height: 64px;
+    }
+    .sb-stage-wrap.mobile-preview .km-pass-bar {
+      max-width: 100%;
+      background: #12141A;
+      padding: 6px 10px;
+      border-top: 1.5px solid #262C3A;
+    }
+    .sb-stage-wrap.mobile-preview .km-action-bar {
+      max-width: 100%;
+      height: auto;
+      padding: 10px 12px 12px;
+      background: #12141A;
+      border-top: 2px solid #262C3A;
+    }
+
+    .sb-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+
+    .sb-log {
+      background: #0F131C;
+      border: 2px solid #2A3346;
+      padding: 8px 10px;
+      max-height: 145px;
+      overflow-y: auto;
+      font-size: 12px;
+    }
+
+    .sb-log-entry {
+      padding: 5px 7px;
+      margin-bottom: 5px;
+      border-left: 3px solid #64748B;
+      background: #181E2B;
+    }
+    .sb-log-entry.ok { border-left-color: #22C55E; }
+    .sb-log-entry.fail { border-left-color: #EF4444; }
+  </style>
+</head>
+<body>
+  <div class="sb-shell">
+    <div class="sb-topbar">
+      <div class="sb-title">
+        <span>🏀 LABORATÓRIO DE SITUAÇÕES</span>
+        <span class="pill pill-orange" id="sb-count-pill">0 SITUAÇÕES</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <span class="pill pill-dark" id="sb-score-pill">SESSÃO: 0/0 (0%)</span>
+        <button id="sb-toggle-mobile" class="btn btn-secondary btn-sm">📱 Ver Modo Telemóvel</button>
+        <button id="sb-toggle-audio" class="btn btn-dark btn-sm">🔊 Som</button>
+        <a href="index.html" class="btn btn-primary btn-sm" style="text-decoration:none;">← Voltar ao Jogo</a>
+      </div>
+    </div>
+
+    <div class="sb-grid">
+      <!-- LEFT: Catalog Picker & Sliders -->
+      <div class="sb-panel">
+        <div class="sb-filters" id="sb-filters">
+          <button class="sb-filter-btn active" data-cat="all">Todas</button>
+          <button class="sb-filter-btn" data-cat="defense">🛡️ Defesa</button>
+          <button class="sb-filter-btn" data-cat="transition">⚡ Contra-Ataque</button>
+          <button class="sb-filter-btn" data-cat="playmaking">🤝 Passe & P&R</button>
+          <button class="sb-filter-btn" data-cat="scoring">🎯 Lançar</button>
+          <button class="sb-filter-btn" data-cat="slashing">🔥 1v1 / Drive</button>
+        </div>
+
+        <div class="sb-list" id="sb-list"></div>
+
+        <div class="sb-params-box">
+          <div style="font-family:var(--font-display);font-weight:900;color:var(--gold);letter-spacing:0.4px;font-size:14px;">
+            PARÂMETROS DO TESTE
+          </div>
+          <div class="sb-preset-row">
+            <button class="btn btn-secondary btn-sm" data-preset="30">Rookie (30)</button>
+            <button class="btn btn-cyan btn-sm" data-preset="62">Titular (62)</button>
+            <button class="btn btn-gold btn-sm" data-preset="88">Estrela (88)</button>
+          </div>
+          <div class="sb-row">
+            <span>Skills Base (2PT/3PT/Pas/Def): <strong id="val-skill">62</strong></span>
+            <input type="range" id="rng-skill" min="20" max="99" value="62" />
+          </div>
+          <div class="sb-row">
+            <span>Drible (⚡ Crossovers): <strong id="val-drib">62</strong></span>
+            <input type="range" id="rng-drib" min="20" max="99" value="62" />
+          </div>
+          <div class="sb-row">
+            <span>Velocidade (💨 Arranque): <strong id="val-speed">62</strong></span>
+            <input type="range" id="rng-speed" min="15" max="99" value="62" />
+          </div>
+          <div class="sb-row">
+            <span>OVR Adversário: <strong id="val-opp">68</strong></span>
+            <input type="range" id="rng-opp" min="50" max="88" value="68" />
+          </div>
+          <div class="sb-row">
+            <span>Energia: <strong id="val-energy">90%</strong></span>
+            <input type="range" id="rng-energy" min="15" max="100" value="90" />
+          </div>
+          <div id="sb-dunk-status" style="font-size:11px;font-weight:800;padding:5px 7px;border:1px dashed #475569;color:#94A3B8;background:#0F131C;">
+            🔒 Afundanço 1-Toque: precisa VEL ≥ 80 + (DRIB ≥ 75 ou 2PT ≥ 75)
+          </div>
+          <div class="sb-row">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+              <input type="checkbox" id="chk-clutch" />
+              <span>Simular Modo Clutch 🔥</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+              <input type="checkbox" id="chk-chain" checked />
+              <span>Encadear Roubo → 1v0</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: Guide + Live 2.5D Court + Result Log -->
+      <div class="sb-panel">
+        <div class="sb-guide" id="sb-guide">
+          <div class="sb-guide-title">
+            <span id="guide-title">Seleciona uma situação à esquerda</span>
+            <span id="guide-diff"></span>
+          </div>
+          <div class="sb-guide-body" id="guide-body">
+            Escolhe qualquer situação do catálogo para veres exatamente como funcionam os controlos, os avisos visuais e o timing ideal.
+          </div>
+        </div>
+
+        <div class="sb-controls">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button id="sb-replay" class="btn btn-primary btn-sm">↻ REPETIR JOGADA</button>
+            <button id="sb-random" class="btn btn-gold btn-sm">🎲 ALEATÓRIA</button>
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;cursor:pointer;">
+            <input type="checkbox" id="chk-autoreplay" checked />
+            <span>Auto-repetir após resultado</span>
+          </label>
+        </div>
+
+        <div class="sb-stage-wrap" id="sb-stage"></div>
+
+        <div class="sb-log" id="sb-log">
+          <div style="color:#64748B;font-style:italic;">Os resultados de cada tentativa (estatísticas, faltas e nota Δ) aparecem aqui.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Namespace bootstrap -->
+  <script>
+    window.NSB = window.NSB || {
+      data: {},
+      core: {},
+      systems: {},
+      match: { modes: {} },
+      ui: { components: {}, screens: {}, modals: {} }
+    };
+  </script>
+
+  <!-- Reuse EXACT live game scripts! -->
+  <script src="src/data/leagues.js"></script>
+  <script src="src/core/audio.js"></script>
+  <script src="src/core/gamestate.js"></script>
+  <script src="src/match/courtrenderer.js"></script>
+  <script src="src/match/passhelper.js"></script>
+  <script src="src/match/dunkhelper.js"></script>
+  <script src="src/match/playcatalog.js"></script>
+  <script src="src/match/playdirector.js"></script>
+  <script src="src/match/modes/shootingmode.js"></script>
+  <script src="src/match/modes/fastbreakmode.js"></script>
+  <script src="src/match/modes/mixedattackmode.js"></script>
+  <script src="src/match/modes/passingmode.js"></script>
+  <script src="src/match/modes/drivingmode.js"></script>
+  <script src="src/match/modes/defensemode.js"></script>
+  <script src="src/match/keymomentadapter.js"></script>
+
+  <script>
+    (function (NSB) {
+      'use strict';
+
+      var catalog = NSB.match.PLAY_CATALOG || [];
+      var diffMetaMap = NSB.match.PLAY_DIFFICULTY_META || {};
+
+      var activeFilter = 'all';
+      var selectedSit = catalog.find(function (s) { return s.id === 'perimeter_contain'; }) || catalog[0];
+      var activeHandle = null;
+      var autoTimer = null;
+      var stats = { attempts: 0, wins: 0 };
+
+      var listEl = document.getElementById('sb-list');
+      var stageEl = document.getElementById('sb-stage');
+      var logEl = document.getElementById('sb-log');
+      var countPill = document.getElementById('sb-count-pill');
+      var scorePill = document.getElementById('sb-score-pill');
+      var rngSkill = document.getElementById('rng-skill');
+      var rngDrib = document.getElementById('rng-drib');
+      var rngSpeed = document.getElementById('rng-speed');
+      var rngOpp = document.getElementById('rng-opp');
+      var dunkStatusEl = document.getElementById('sb-dunk-status');
+      var rngEnergy = document.getElementById('rng-energy');
+      var chkClutch = document.getElementById('chk-clutch');
+      var chkChain = document.getElementById('chk-chain');
+      var chkAuto = document.getElementById('chk-autoreplay');
+
+      countPill.textContent = catalog.length + ' SITUAÇÕES';
+
+      function getGuideHtml(sit) {
+        var p = sit.params || {};
+        if (sit.baseType === 'defense') {
+          if (p.defVariant === 'passing_lane') {
+            return (
+              '<strong>Como jogar — Linha de Passe (Só Gestos · Sem Botões):</strong>' +
+              '<ul>' +
+                '<li><b>Arrasta</b> (no pad inferior ou campo) para moveres o teu defesa — a tua velocidade real depende do stat <b>💨 Velocidade</b>!</li>' +
+                '<li>O <b>PG</b> faz primeiro um <b>olhar falso</b> (linha branca ténue) antes do alvo real (linha <b>amarela</b>).</li>' +
+                '<li><b>Toca rápido (Tap)</b> — ou clica / <code>Espaço</code> — quando a bola sair em voo para <b>⚡ INTERCETAR → 1v0</b>, ou no <i>closeout</i> para <b>🛡️ ABAFAR</b>!</li>' +
+                '<li><b>Castigo:</b> Tocar cedo demais (na finta de olhar) desequilibra-te e oferece um triplo livre (<code>+3 PTS</code>)!</li>' +
+              '</ul>'
+            );
+          }
+          if (p.defVariant === 'help_rim') {
+            return (
+              '<strong>Como jogar — Ajuda & Proteção de Aro (Só Gestos · Sem Botões):</strong>' +
+              '<ul>' +
+                '<li><b>Arrasta</b> para sincronizar a ajuda ao garrafão sem abandonar cedo demais o atirador <b>3PT</b> do canto!</li>' +
+                '<li><b>Toca rápido (Tap)</b> — ou <code>Espaço</code> — quando aparecer o anel azul contrátil no aro/canto para <b>🛡️ ABAFAR</b>, ou durante o <i>kickout</i> para <b>⚡ INTERCETAR</b>!</li>' +
+                '<li><b>Castigo:</b> Saltar cedo sobre o atacante em penetração pode dar <b>🚨 Falta de Bloqueio</b> ou <b>AND-ONE (+3 PTS)</b>!</li>' +
+              '</ul>'
+            );
+          }
+          return (
+            '<strong>Como jogar — Defesa 1v1 "Read & React" (Só Gestos · Sem Botões):</strong>' +
+            '<ul>' +
+              '<li><b>Arrasta</b> (trackpad relativo no pad inferior ou rato no campo) para cortar o ângulo — a tua agilidade e velocidade são limitadas por <b>💨 Velocidade</b>!</li>' +
+              '<li><b>Ação Inteligente (Tap / Clique / <code>Espaço</code>):</b> o toque rápido alterna automaticamente entre <b>⚡ ROUBAR</b> (anel dourado de bola exposta) e <b>🛡️ ABAFAR</b> (quando o atacante salta e fecha o anel azul)! <i>Dica: com 2 polegares, tocar com o 2.º dedo dispara na hora!</i></li>' +
+              '<li><b>Cuidado com Fintas (Pump Fake):</b> O atacante levanta a bola ao peito mas <b>não sai do chão</b> — <b>NÃO TOQUES!</b> Cair na finta perto do cesto dá <b>🚨 Falta de Lançamento</b> ou <b>AND-ONE (+3 PTS)</b>!</li>' +
+              '<li><b>Roubo precipitado:</b> Tocar fora de janela perto do atacante arrisca <b>🚨 Falta de Roubo</b> imediata ou deixa-o passar por ti!</li>' +
+            '</ul>'
+          );
+        }
+
+        if (sit.baseType === 'fastbreak') {
+          if (p.fbVariant === '2v1') {
+            return (
+              '<strong>Como jogar — Contra-Ataque 2v1 Real:</strong>' +
+              '<ul>' +
+                '<li>Há <b>1 único defesa à tua frente</b> (sem perseguidor nas costas!).</li>' +
+                '<li>Observa o movimento do defesa ao aproximares-te: se ele <b>fecha em ti</b> (<code>🤝 COLEGA ★ LIVRE!</code>), arrasta para passar ao colega verde <b>★</b> (podes usar <code>⬇ PICADO</code>, <code>➡ DIRETO</code> ou <code>★ LOB</code>)!</li>' +
+                '<li>Se o defesa <b>cobre o colega</b> (<code>🎯 CORREDOR LIVRE!</code>), arrasta para trás e finaliza tu mesmo no cesto!</li>' +
+              '</ul>'
+            );
+          }
+          if (p.fbVariant === '1v1_euro') {
+            return (
+              '<strong>Como jogar — Transição 1v1 com Euro-Step (Timing & Swipe · Sem Botões):</strong>' +
+              '<ul>' +
+                '<li>O defesa recua <b>centrado</b> e só <b>fixa um dos lados tarde</b> (mais tarde e mais rápido consoante o <b>OVR Adversário</b>!).</li>' +
+                '<li><b>Swipe Lateral (<code>⬅</code> / <code>➡</code> ou <code>A</code>/<code>D</code>):</b> executa o <b>Euro-Step</b> na direção escolhida!</li>' +
+                '<li><b>Timing Exato:</b> espera pelo sinal de fixação e faz swipe para o <b>lado aberto</b> → o defesa fica desequilibrado e tens corredor limpo para finalizar (<code>↓</code> arrasta)!</li>' +
+                '<li><b>Cedo demais:</b> o defesa ainda está equilibrado e <b>recupera lateralmente</b> (lento se fraco, rápido/abafão se elite).</li>' +
+                '<li><b>Tarde demais ou lado fechado:</b> <b>🚨 Falta Atacante (Charge)</b> ou choque!</li>' +
+                '<li><b>Pull-Up a qualquer altura:</b> arrasta para baixo (<code>↓</code>) <b>antes</b> de chegar ao defesa para lançar um Pull-Up (2PT ou 3PT)!</li>' +
+              '</ul>'
+            );
+          }
+          return (
+            '<strong>Como jogar — Contra-Ataque 1v0:</strong>' +
+            '<ul>' +
+              '<li>Fuga limpa em velocidade! Arrasta para trás no campo (ou no pad tátil) e larga para finalizar de bandeja, tabela ou pull-up antes de passares debaixo da tabela!</li>' +
+            '</ul>'
+          );
+        }
+
+        if (sit.baseType === 'pick_and_roll' || sit.baseType === 'triple_threat' || sit.baseType === 'read_react') {
+          return (
+            '<strong>Como jogar — Ataque Misto / Pick & Roll:</strong>' +
+            '<ul>' +
+              '<li><b>Lançar:</b> Arrasta para trás apontando ao cesto.</li>' +
+              '<li><b>Passar / Assistir:</b> Seleciona <code>⬇ PICADO</code>, <code>➡ DIRETO</code> ou <code>★ LOB</code> e arrasta apontando ao colega em corte (<b>★</b>) ou no canto (<b>3PT</b>)!</li>' +
+              (sit.baseType !== 'read_react'
+                ? '<li><b>Penetrar (Drive & Kick):</b> Carrega em <b>⚡ ATACAR O BLOQUEIO / DRIBLAR</b> (ou toca na zona azul) para entrar no garrafão e depois finalizar ou abrir para o colega livre!</li>'
+                : '') +
+            '</ul>'
+          );
+        }
+
+        if (sit.baseType === 'pass') {
+          return (
+            '<strong>Como jogar — Passe Decisivo:</strong>' +
+            '<ul>' +
+              '<li>Antecipa a seta de movimento do colega verde!</li>' +
+              '<li>Escolhe o tipo de passe na barra inferior: <b>⬇ PICADO</b> (ressalta no chão por baixo dos defesas), <b>➡ DIRETO</b> (rápido) ou <b>★ LOB</b> (arco alto por cima dos defesas para <b>Alley-Oop</b> no colega ★!).</li>' +
+            '</ul>'
+          );
+        }
+
+        if (sit.baseType === 'drive') {
+          if (p.hasHelpRead) {
+            return (
+              '<strong>Como jogar — 1v1 com Ajuda no Garrafão & Drive-Kick:</strong>' +
+              '<ul>' +
+                '<li>Primeiro bate o teu defesa 1v1 (<code>⬅</code>/<code>➡</code> crossover, <code>⬆</code> penetrar ou <b>Bump & Step-Back</b>).</li>' +
+                '<li>Ao entrares no garrafão o tempo abranda para leres o defesa de ajuda (<b>AJD</b> — cuja velocidade, finta e frequência escalam com o <b>OVR Adversário</b>!):</li>' +
+                '<li><b>AJD planta fora da área restrita (arco vermelho):</b> continuar em frente dá <b>🚨 Falta Atacante</b> (se chegares antes de ele plantar os pés sacas <b>Falta de Bloqueio +2 LL</b>)! Abre para o canto (<b>3PT</b>) — ou, com atributos de elite, <b>💥 TOCA para POSTERIZAR</b> por cima da ajuda!</li>' +
+                '<li><b>AJD fica no canto ou faz finta (stunt) e recua:</b> o aro fica livre para <b>bandeja / tabela</b> ou <b>🔥 AFUNDANÇO (1-Toque)</b>!</li>' +
+              '</ul>'
+            );
+          }
+          return (
+            '<strong>Como jogar — Isolamento 1v1 / Drible (Só Gestos · Sem Botões):</strong>' +
+            '<ul>' +
+              '<li><b>Drible (⚡)</b> controla a rapidez/cadência dos <i>crossovers</i> e a facilidade em desequilibrar o defesa; <b>Velocidade (💨)</b> controla a explosão na ultrapassagem!</li>' +
+              '<li><b>Janela de Separação:</b> criar espaço com um <i>crossover</i> (mesmo sem <i>ankle breaker</i>) ativa um anel azul à tua volta com ligeiro <i>slow-mo</i> e margem extra de lançamento (escalada por 2PT/3PT, Drible e Velocidade)!</li>' +
+              '<li><b>Crossover (Swipe <code>⬅</code> / <code>➡</code> ou <code>A</code>/<code>D</code>):</b> 1–2 fintas rápidas batem defesas inferiores/iguais; defesas muito superiores exigem mais precisão e podem roubar se insistires colado!</li>' +
+              '<li><b>Bump & Step-Back (🔥):</b> atacar com ângulo contra o ombro do defesa empurra-o para trás e dá-te um saltinho de recuo com janela dourada para um <b>Step-Back de Contacto</b> (grande recompensa em nota, mesmo contra defesas muito superiores)!</li>' +
+              '<li><b>Penetrar (<code>⬆</code> / <code>W</code>) & Finalizar (<code>↓</code>):</b> abranda sob o cesto sem passos automáticos — finaliza ou <b>🔥 TOCA (Tap / Espaço)</b> para <b>AFUNDAR</b> antes que o defesa recupere para o abafão!</li>' +
+            '</ul>'
+          );
+        }
+
+        return (
+          '<strong>Como jogar — Lançamento 2.5D:</strong>' +
+          '<ul>' +
+            '<li>Arrasta para trás (estilo fisga/NSS) e solta para lançar.</li>' +
+            '<li>Podes usar a <b>tabela</b> (quadrado laranja no vidro) para cestos com tabela, e ajustar força/arco para passar por cima de marcações contestadas!</li>' +
+          '</ul>'
+        );
+      }
+
+      function matchesFilter(sit) {
+        if (activeFilter === 'all') return true;
+        if (activeFilter === 'scoring') return sit.category === 'scoring2' || sit.category === 'scoring3' || sit.category === 'freethrow';
+        return sit.category === activeFilter;
+      }
+
+      function renderList() {
+        var filtered = catalog.filter(matchesFilter);
+        listEl.innerHTML = filtered.map(function (sit) {
+          var dm = diffMetaMap[sit.difficulty] || { stars: '★★☆☆', color: '#38BDF8', label: 'MÉDIA' };
+          var isSel = selectedSit && selectedSit.id === sit.id;
+          return (
+            '<button type="button" class="sb-item' + (isSel ? ' selected' : '') + '" data-sit-id="' + sit.id + '">' +
+              '<div class="sb-item-head">' +
+                '<span class="sb-item-name">' + sit.label + '</span>' +
+                '<span class="km-diff-pill" style="border-color:' + dm.color + ';color:' + dm.color + ';">' + dm.stars + ' ' + dm.label + '</span>' +
+              '</div>' +
+              '<div class="sb-item-desc">' + sit.shortDesc + '</div>' +
+            '</button>'
+          );
+        }).join('');
+
+        listEl.querySelectorAll('[data-sit-id]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var id = btn.getAttribute('data-sit-id');
+            selectedSit = NSB.match.getSituationById(id) || catalog[0];
+            renderList();
+            launchSituation(selectedSit, false);
+          });
+        });
+      }
+
+      function buildSkills() {
+        var v = Number(rngSkill.value) || 62;
+        var dr = Number(rngDrib.value) || v;
+        var sp = Number(rngSpeed.value) || v;
+        return { shooting2: v, shooting3: v, passing: v, dribbling: dr, defense: v, speed: sp };
+      }
+
+      function refreshDunkBadge() {
+        if (!dunkStatusEl || !NSB.match.dunkHelper) return;
+        var st = NSB.match.dunkHelper.getUnlockStatus(buildSkills());
+        if (st.posterUnlocked) {
+          dunkStatusEl.style.borderColor = '#EF4444';
+          dunkStatusEl.style.borderStyle = 'solid';
+          dunkStatusEl.style.color = '#FACC15';
+          dunkStatusEl.style.background = 'rgba(185,28,28,0.22)';
+          dunkStatusEl.textContent = '💥 AFUNDANÇO + POSTER DUNK (ELITE) DESBLOQUEADOS! (Tap/Espaço sozinho ou sobre ajuda)';
+        } else if (st.unlocked) {
+          dunkStatusEl.style.borderColor = '#FACC15';
+          dunkStatusEl.style.borderStyle = 'solid';
+          dunkStatusEl.style.color = '#FACC15';
+          dunkStatusEl.style.background = 'rgba(242,84,27,0.16)';
+          dunkStatusEl.textContent = '🔥 AFUNDANÇO 1-TOQUE OK! · 🔒 Poster Elite: VEL ' + st.speed + '/88 · DRIB ' + st.dribbling + '/85 · 2PT ' + st.shooting2 + '/85';
+        } else {
+          dunkStatusEl.style.borderColor = '#475569';
+          dunkStatusEl.style.borderStyle = 'dashed';
+          dunkStatusEl.style.color = '#94A3B8';
+          dunkStatusEl.style.background = '#0F131C';
+          dunkStatusEl.textContent = '🔒 Afundanço: VEL ' + st.speed + '/80 + (DRIB ' + st.dribbling + '/75 ou 2PT ' + st.shooting2 + '/75) · Poster: 88/85/85';
+        }
+      }
+
+      function updateGuide(sit) {
+        var dm = diffMetaMap[sit.difficulty] || { stars: '★★☆☆', color: '#38BDF8', label: 'MÉDIA' };
+        document.getElementById('guide-title').textContent = sit.label;
+        document.getElementById('guide-diff').innerHTML =
+          '<span class="km-diff-pill" style="border-color:' + dm.color + ';color:' + dm.color + ';">' + dm.stars + ' ' + dm.label + '</span>';
+        document.getElementById('guide-body').innerHTML = getGuideHtml(sit);
+      }
+
+      function appendLog(sit, res) {
+        stats.attempts += 1;
+        if (res.success) stats.wins += 1;
+        var pct = Math.round((stats.wins / stats.attempts) * 100);
+        scorePill.textContent = 'SESSÃO: ' + stats.wins + '/' + stats.attempts + ' (' + pct + '%)';
+
+        var tags = [];
+        if (res.points) tags.push('+' + res.points + ' PTS' + (res.assist ? ' Equipa' : ''));
+        if (!res.success && typeof res.oppPoints === 'number') tags.push('+' + res.oppPoints + ' PTS Rival');
+        if (res.assist) tags.push('+1 AST');
+        if (res.steal) tags.push('+1 STL');
+        if (res.block) tags.push('+1 BLK');
+        if (res.rebound) tags.push('+1 REB');
+        if (res.doubleClutch) tags.push('✨ DOUBLE-CLUTCH');
+        else if (res.posterDunk) tags.push('💥🔥 POSTER DUNK');
+        else if (res.dunk) tags.push('💥 DUNK');
+        if (res.drawnFoul) tags.push('🎯 FALTA SOFRIDA (+2 LL)');
+        if (res.foulType === 'and_one') tags.push('🚨 AND-ONE');
+        else if (res.foulType === 'offensive_foul') tags.push('🚨 FALTA ATACANTE');
+        else if (res.foulGuaranteed) tags.push('🚨 FALTA');
+        else if (res.committedFoul) tags.push('⚠️ RISCO FALTA');
+        if (res.turnover) tags.push('TO');
+        if (res.triggersFastbreak) tags.push('⚡ → 1v0');
+        var rd = typeof res.ratingDelta === 'number' ? (res.ratingDelta >= 0 ? '+' : '') + res.ratingDelta.toFixed(2) + ' Nota' : '';
+        if (rd) tags.push(rd);
+
+        var row = document.createElement('div');
+        row.className = 'sb-log-entry ' + (res.success ? 'ok' : 'fail');
+        row.innerHTML =
+          '<div style="display:flex;justify-content:space-between;gap:8px;font-weight:800;margin-bottom:2px;">' +
+            '<span>' + (res.success ? '✅ ' : '❌ ') + sit.label + '</span>' +
+            '<span style="color:#FACC15;">' + tags.join(' · ') + '</span>' +
+          '</div>' +
+          '<div style="color:#CBD5E1;font-size:11.5px;">' + (res.commentary || '') + '</div>';
+
+        if (stats.attempts === 1) logEl.innerHTML = '';
+        logEl.insertBefore(row, logEl.firstChild);
+      }
+
+      function launchSituation(sit, fromSteal) {
+        if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+        if (activeHandle && activeHandle.destroy) {
+          activeHandle.destroy();
+          activeHandle = null;
+        }
+        updateGuide(sit);
+
+        var dm = diffMetaMap[sit.difficulty] || diffMetaMap[2];
+        var ctx = {
+          type: sit.baseType,
+          situation: sit,
+          difficulty: sit.difficulty,
+          difficultyMeta: dm,
+          clutch: chkClutch.checked,
+          fromSteal: Boolean(fromSteal),
+          quarter: chkClutch.checked ? 4 : 2,
+          clock: chkClutch.checked ? '00:18' : '06:20',
+          scoreDiff: chkClutch.checked ? -1 : 2,
+          homeShort: 'BAL',
+          awayShort: 'DRA',
+          homeScore: 76,
+          awayScore: chkClutch.checked ? 77 : 74,
+          homeColor: '#F2541B',
+          awayColor: '#1D4ED8',
+          playerIsHome: true,
+          playerSkills: buildSkills(),
+          energy: Number(rngEnergy.value) || 90,
+          opponentRating: Number(rngOpp.value) || 68
+        };
+
+        activeHandle = NSB.match.keyMomentAdapter.mount(stageEl, ctx, function (res) {
+          activeHandle = null;
+          appendLog(sit, res);
+
+          if (res.triggersFastbreak && chkChain.checked) {
+            var fbSit = NSB.match.getSituationById('fastbreak_1v0');
+            if (fbSit) {
+              launchSituation(fbSit, true);
+              return;
+            }
+          }
+
+          if (chkAuto.checked) {
+            autoTimer = setTimeout(function () {
+              launchSituation(selectedSit, false);
+            }, 950);
+          }
+        });
+      }
+
+      // Bind UI controls
+      document.getElementById('sb-filters').querySelectorAll('[data-cat]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeFilter = btn.getAttribute('data-cat');
+          document.getElementById('sb-filters').querySelectorAll('.sb-filter-btn').forEach(function (b) { b.classList.remove('active'); });
+          btn.classList.add('active');
+          renderList();
+        });
+      });
+
+      document.querySelectorAll('[data-preset]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var pv = btn.getAttribute('data-preset');
+          rngSkill.value = pv;
+          rngDrib.value = pv;
+          rngSpeed.value = pv;
+          document.getElementById('val-skill').textContent = pv;
+          document.getElementById('val-drib').textContent = pv;
+          document.getElementById('val-speed').textContent = pv;
+          refreshDunkBadge();
+          launchSituation(selectedSit, false);
+        });
+      });
+
+      rngSkill.addEventListener('input', function () { document.getElementById('val-skill').textContent = rngSkill.value; refreshDunkBadge(); });
+      rngDrib.addEventListener('input', function () { document.getElementById('val-drib').textContent = rngDrib.value; refreshDunkBadge(); });
+      rngSpeed.addEventListener('input', function () { document.getElementById('val-speed').textContent = rngSpeed.value; refreshDunkBadge(); });
+      rngOpp.addEventListener('input', function () { document.getElementById('val-opp').textContent = rngOpp.value; });
+      rngEnergy.addEventListener('input', function () { document.getElementById('val-energy').textContent = rngEnergy.value + '%'; });
+      refreshDunkBadge();
+
+      document.getElementById('sb-replay').addEventListener('click', function () {
+        launchSituation(selectedSit, false);
+      });
+
+      document.getElementById('sb-random').addEventListener('click', function () {
+        var pool = catalog.filter(matchesFilter);
+        if (!pool.length) pool = catalog;
+        selectedSit = pool[Math.floor(Math.random() * pool.length)];
+        renderList();
+        launchSituation(selectedSit, false);
+      });
+
+      var mobileBtn = document.getElementById('sb-toggle-mobile');
+      mobileBtn.addEventListener('click', function () {
+        stageEl.classList.toggle('mobile-preview');
+        mobileBtn.textContent = stageEl.classList.contains('mobile-preview') ? '🖥️ Ver Modo Amplo' : '📱 Ver Modo Telemóvel';
+      });
+
+      var audioBtn = document.getElementById('sb-toggle-audio');
+      audioBtn.addEventListener('click', function () {
+        if (!NSB.core.audio) return;
+        var muted = NSB.core.audio.toggleMute();
+        audioBtn.textContent = muted ? '🔇 Som' : '🔊 Som';
+      });
+
+      renderList();
+      if (selectedSit) launchSituation(selectedSit, false);
+    })(window.NSB);
+  </script>
+</body>
+</html>

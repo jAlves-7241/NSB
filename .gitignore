@@ -1,0 +1,15 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Logs & Temp
+*.log
+*.tmp
+
+# Future tooling / deploy caches
+node_modules/
+.netlify/
+dist/
