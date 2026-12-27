@@ -31,11 +31,22 @@
 
   function renderHero() {
     return '<div class="hero-logo">' +
-      '<div class="hero-logo-kicker">CLASSIC NSS EDITION · v2.0</div>' +
+      '<div class="hero-logo-kicker">CLASSIC NSS EDITION · v2.0.2</div>' +
       '<h1 class="hero-logo-title">NEW STAR <span>BASKET</span></h1>' +
       '<div class="hero-logo-sub">Dos Campos do Bairro à Superliga Elite</div>' +
-      '<button type="button" class="stage-btn onboarding-settings" data-action="open-settings">Opções</button>' +
+      '<button type="button" class="stage-btn onboarding-settings" data-action="open-settings">⚙️ Opções</button>' +
     '</div>';
+  }
+
+  function bindSettingsTrigger(container) {
+    container.querySelectorAll('[data-action="open-settings"]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (NSB.core.audio) NSB.core.audio.click();
+        if (NSB.ui.modals && NSB.ui.modals.event && NSB.ui.modals.event.openSettings) {
+          NSB.ui.modals.event.openSettings();
+        }
+      });
+    });
   }
 
   function renderSwatches(colors, field) {
@@ -107,6 +118,7 @@
           viewMode = 'create';
           NSB.ui.screens.onboarding.render(container);
         });
+        bindSettingsTrigger(container);
         return;
       }
 
@@ -268,6 +280,7 @@
         NSB.ui.router.go('hub');
         NSB.ui.router.toast('Carreira iniciada! Boa sorte na estreia!', 'success');
       });
+      bindSettingsTrigger(container);
     }
   };
 })(window.NSB);

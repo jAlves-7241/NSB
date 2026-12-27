@@ -244,13 +244,18 @@
         }
 
         modalEl.innerHTML =
-          '<div class="modal-banner">⚙️ OPÇÕES · NSS EDITION v2.0.1</div>' +
+          '<div class="modal-banner">⚙️ OPÇÕES · NSS EDITION v2.0.2</div>' +
           '<div style="font-size:12px;margin-bottom:10px;">' +
             '<strong>Motor de Jogadas Chave:</strong> <code>' + NSB.match.keyMomentAdapter.mode + '</code><br/>' +
             '<span class="text-muted">Física 2.5D interativa, Taça Nacional, Seleção, Casino, Staff & Módulos Extras.</span>' +
           '</div>' +
           '<div style="display:flex;flex-direction:column;gap:8px;">' +
             '<button class="btn btn-dark btn-block" id="set-toggle-audio">' + (isMuted ? '🔇 Som Retro: DESLIGADO (Ativar)' : '🔊 Som Retro: LIGADO (Silenciar)') + '</button>' +
+            '<div style="display:grid;grid-template-columns:' + (state ? '1fr 1fr' : '1fr') + ';gap:8px;">' +
+              (state ? '<button class="btn btn-green btn-block btn-sm" id="set-export-save">📤 Exportar Save (.json)</button>' : '') +
+              '<button class="btn btn-cyan btn-block btn-sm" id="set-import-save">📥 Importar Save (.json)</button>' +
+            '</div>' +
+            '<input type="file" id="set-import-file" accept=".json,application/json" style="display:none;" />' +
             (state
               ? '<button class="btn btn-primary btn-block" id="set-go-home">🏠 Voltar ao Início (Debug)</button>' +
                 '<button class="btn btn-gold btn-block" id="set-add-cash">💰 +€500 (Modo Teste)</button>' +
@@ -267,6 +272,70 @@
         modalEl.addEventListener('keydown', function (event) {
           if (event.key === 'Escape') close();
         });
+
+        var exportBtn = modalEl.querySelector('#set-export-save');
+        if (exportBtn) {
+          exportBtn.addEventListener('click', function () {
+            var current = NSB.core.store.getState();
+            if (!current) return;
+            try {
+              var safeName = ((current.player && current.player.name) || 'save')
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, '-')
+                .replace(/^-|-$/g, '') || 'save';
+              var json = JSON.stringify(current, null, 2);
+              var blob = new Blob([json], { type: 'application/json' });
+              var url = URL.createObjectURL(blob);
+              var a = document.createElement('a');
+              a.href = url;
+              a.download = 'nsb-' + safeName + '-s' + ((current.season && current.season.number) || 1) + '.json';
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+              setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+              if (NSB.core.audio) NSB.core.audio.click();
+              NSB.ui.router.toast('📤 Save exportado (.json)!', 'success');
+            } catch (err) {
+              console.error('Export save failed:', err);
+              NSB.ui.router.toast('Erro ao exportar save.', 'danger');
+            }
+          });
+        }
+
+        var importBtn = modalEl.querySelector('#set-import-save');
+        var importFile = modalEl.querySelector('#set-import-file');
+        if (importBtn && importFile) {
+          importBtn.addEventListener('click', function () {
+            if (NSB.core.audio) NSB.core.audio.click();
+            importFile.value = '';
+            importFile.click();
+          });
+          importFile.addEventListener('change', function (e) {
+            var file = e.target.files && e.target.files[0];
+            if (!file) return;
+            var reader = new FileReader();
+            reader.onload = function (ev) {
+              try {
+                var parsed = JSON.parse(String(ev.target.result || ''));
+                if (!parsed || typeof parsed !== 'object' || !parsed.player || !parsed.season) {
+                  throw new Error('Formato de save inválido');
+                }
+                if (NSB.core.migrateState) {
+                  parsed = NSB.core.migrateState(parsed);
+                }
+                NSB.core.store.setState(parsed);
+                if (NSB.core.audio) NSB.core.audio.levelUp();
+                close();
+                NSB.ui.router.go('hub');
+                NSB.ui.router.toast('📥 Save importado! Bem-vindo, ' + parsed.player.name + '!', 'success');
+              } catch (err) {
+                console.error('Import save failed:', err);
+                NSB.ui.router.toast('Ficheiro inválido. Escolhe um .json do New Star Basket.', 'danger');
+              }
+            };
+            reader.readAsText(file);
+          });
+        }
 
         var homeBtn = modalEl.querySelector('#set-go-home');
         if (homeBtn) {
