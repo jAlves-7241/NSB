@@ -92,6 +92,10 @@
     return false;
   }
 
+  function isIntlComp(comp) {
+    return comp === 'intl' || comp === 'fiba_windows' || comp === 'fiba_eurobasket' || comp === 'fiba_world_cup' || comp === 'fiba_olympics';
+  }
+
   NSB.match.createMatchSession = function (state, fixture, optsOrWorkRate) {
     var opts = typeof optsOrWorkRate === 'string'
       ? { workRate: optsOrWorkRate, posture: 'balanced', loadManagement: false }
@@ -102,8 +106,11 @@
     var loadManagement = Boolean(opts.loadManagement);
 
     var competition = fixture.competition || 'league';
-    var playerTeam = competition === 'intl'
-      ? NSB.data.NATIONAL_TEAM
+    var playerTeam = isIntlComp(competition)
+      ? ((NSB.core && typeof NSB.core.isWorldSave === 'function' && NSB.core.isWorldSave(state) &&
+          NSB.systems && NSB.systems.europe && typeof NSB.systems.europe.getPlayerNationalTeam === 'function')
+        ? NSB.systems.europe.getPlayerNationalTeam(state)
+        : NSB.data.NATIONAL_TEAM)
       : NSB.data.getTeamById(state.player.teamId);
     var oppTeam = NSB.data.getTeamById(fixture.opponentId);
     var role = NSB.core.getSquadRole(state, playerTeam);
@@ -935,7 +942,7 @@
           if (NSB.core.audio) NSB.core.audio.whistle();
           var compTxt = this.competition === 'cup'
             ? '🏆 ' + this.importance.label + '! Bola ao ar — é a eliminar!'
-            : (this.competition === 'intl'
+            : (isIntlComp(this.competition)
               ? '🇵🇹 ' + this.importance.label + '! Hinos cantados e bola ao ar!'
               : '🏀 Bola ao ar! ' + this.importance.starsText + ' ' + this.importance.label + '!');
           this.addLog(compTxt, 'highlight');

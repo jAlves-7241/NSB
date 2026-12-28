@@ -7,16 +7,331 @@
 
   NSB.core.clamp = clamp;
 
+  var DEFAULT_SCHEDULE_RULES = {
+    preset: 'compact',
+    domesticLegs: 1,
+    autoDoubleMaxTeams: 10,
+    euroLegs: 1,
+    playoffMode: 'compact',
+    quickSimPolicy: 'regular_only'
+  };
+
+  function validString(val) {
+    return typeof val === 'string' && val.trim() !== '';
+  }
+
+  function copyDefaultScheduleRules() {
+    return {
+      preset: DEFAULT_SCHEDULE_RULES.preset,
+      domesticLegs: DEFAULT_SCHEDULE_RULES.domesticLegs,
+      autoDoubleMaxTeams: DEFAULT_SCHEDULE_RULES.autoDoubleMaxTeams,
+      euroLegs: DEFAULT_SCHEDULE_RULES.euroLegs,
+      playoffMode: DEFAULT_SCHEDULE_RULES.playoffMode,
+      quickSimPolicy: DEFAULT_SCHEDULE_RULES.quickSimPolicy
+    };
+  }
+
+  function normalizeScheduleInt(val, fallback, min) {
+    if (val === null || typeof val === 'undefined' || val === '' || typeof val === 'boolean') return fallback;
+    var n = Number(val);
+    if (!isFinite(n)) return fallback;
+    n = Math.round(n);
+    return n < min ? min : n;
+  }
+
+  function normalizeScheduleRules(raw, baseRules) {
+    var base = baseRules && typeof baseRules === 'object' && !Array.isArray(baseRules)
+      ? baseRules
+      : copyDefaultScheduleRules();
+    var out = {
+      preset: validString(base.preset) ? base.preset.trim() : DEFAULT_SCHEDULE_RULES.preset,
+      domesticLegs: normalizeScheduleInt(base.domesticLegs, DEFAULT_SCHEDULE_RULES.domesticLegs, 1),
+      autoDoubleMaxTeams: normalizeScheduleInt(base.autoDoubleMaxTeams, DEFAULT_SCHEDULE_RULES.autoDoubleMaxTeams, 0),
+      euroLegs: normalizeScheduleInt(base.euroLegs, DEFAULT_SCHEDULE_RULES.euroLegs, 1),
+      playoffMode: validString(base.playoffMode) ? base.playoffMode.trim() : DEFAULT_SCHEDULE_RULES.playoffMode,
+      quickSimPolicy: validString(base.quickSimPolicy) ? base.quickSimPolicy.trim() : DEFAULT_SCHEDULE_RULES.quickSimPolicy
+    };
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      if (validString(raw.preset)) out.preset = raw.preset.trim();
+      out.domesticLegs = normalizeScheduleInt(raw.domesticLegs, out.domesticLegs, 1);
+      out.autoDoubleMaxTeams = normalizeScheduleInt(raw.autoDoubleMaxTeams, out.autoDoubleMaxTeams, 0);
+      out.euroLegs = normalizeScheduleInt(raw.euroLegs, out.euroLegs, 1);
+      if (validString(raw.playoffMode)) out.playoffMode = raw.playoffMode.trim();
+      if (validString(raw.quickSimPolicy)) out.quickSimPolicy = raw.quickSimPolicy.trim();
+    }
+    return out;
+  }
+
+  function findSchedulePreset(presetId) {
+    var presets = NSB.data && NSB.data.SCHEDULE_PRESETS;
+    if (!presets) return null;
+    var id = validString(presetId) ? presetId.trim() : 'compact';
+    function search(list) {
+      if (Array.isArray(list)) {
+        for (var i = 0; i < list.length; i++) {
+          var item = list[i];
+          if (item && typeof item === 'object' &&
+              (item.id === id || item.preset === id || item.key === id)) {
+            return item;
+          }
+        }
+        return null;
+      }
+      if (list && typeof list === 'object') {
+        if (list[id] && typeof list[id] === 'object') return list[id];
+        if (list.presets) return search(list.presets);
+      }
+      return null;
+    }
+    return search(presets);
+  }
+
+  NSB.core.getDefaultScheduleRules = function (presetId) {
+    var id = validString(presetId) ? presetId.trim() : 'compact';
+    var preset = findSchedulePreset(id);
+    var resolvedId = id;
+    if (!preset && id !== 'compact') {
+      preset = findSchedulePreset('compact');
+      resolvedId = 'compact';
+    }
+    if (!preset) return normalizeScheduleRules(null);
+    var raw = {
+      preset: validString(preset.preset)
+        ? preset.preset
+        : (validString(preset.id) ? preset.id : (validString(preset.key) ? preset.key : resolvedId))
+    };
+    ['domesticLegs', 'autoDoubleMaxTeams', 'euroLegs', 'playoffMode', 'quickSimPolicy'].forEach(function (key) {
+      if (typeof preset[key] !== 'undefined') raw[key] = preset[key];
+    });
+    return normalizeScheduleRules(raw);
+  };
+
+  function eachClubEntry(list, fn) {
+    if (Array.isArray(list)) {
+      list.forEach(function (club) {
+        if (club && typeof club === 'object') fn(club.id, club);
+      });
+    } else if (list && typeof list === 'object') {
+      Object.keys(list).forEach(function (key) {
+        var club = list[key];
+        if (club && typeof club === 'object') fn(club.id || key, club);
+      });
+    }
+  }
+
+  NSB.core.buildDefaultClubDivisionMap = function () {
+    var map = {};
+    eachClubEntry(NSB.data && NSB.data.CLUBS, function (id, club) {
+      if (!id) return;
+      map[id] = club.initialDivisionId;
+    });
+    return map;
+  };
+
+  NSB.core.buildDefaultClubRatings = function () {
+    var map = {};
+    function addClubs(list) {
+      eachClubEntry(list, function (id, club) {
+        if (!id) return;
+        map[id] = club.rating;
+      });
+    }
+    addClubs(NSB.data && NSB.data.CLUBS);
+    addClubs(NSB.data && NSB.data.GUEST_CLUBS);
+    return map;
+  };
+
+  NSB.core.getScheduleRules = function (state) {
+    var raw = state && state.settings && state.settings.scheduleRules;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return NSB.core.getDefaultScheduleRules('compact');
+    }
+    var presetId = validString(raw.preset) ? raw.preset.trim() : 'compact';
+    var base = NSB.core.getDefaultScheduleRules(presetId);
+    return normalizeScheduleRules(raw, base);
+  };
+
+  NSB.core.isWorldSave = function (state) {
+    return Boolean(state && (
+      state.version >= 3 ||
+      (state.player && typeof state.player.divisionId === 'string' &&
+        NSB.data.getWorldDivision && Boolean(NSB.data.getWorldDivision(state.player.divisionId)))
+    ));
+  };
+
+  NSB.core.getEffectiveClubRating = function (state, clubId) {
+    var ratings = state && state.world && state.world.clubRatings;
+    if (ratings && Object.prototype.hasOwnProperty.call(ratings, clubId)) {
+      var val = ratings[clubId];
+      if (typeof val === 'number' && isFinite(val)) return val;
+    }
+    var team = (NSB.data && typeof NSB.data.getTeamById === 'function')
+      ? NSB.data.getTeamById(clubId)
+      : null;
+    return team ? team.rating : 0;
+  };
+
+  function findRawCountry(countryId) {
+    var raw = NSB.data && NSB.data.COUNTRIES;
+    var id = String(countryId);
+    var out = null;
+    function visit(entry, key) {
+      if (out || !entry || typeof entry !== 'object') return;
+      if (String(entry.id || key) === id) out = entry;
+    }
+    if (Array.isArray(raw)) {
+      for (var i = 0; i < raw.length && !out; i++) visit(raw[i], raw[i] && raw[i].id);
+    } else if (raw && typeof raw === 'object') {
+      var keys = Object.keys(raw);
+      for (var j = 0; j < keys.length && !out; j++) visit(raw[keys[j]], keys[j]);
+    }
+    return out;
+  }
+
+  function resolvePlayableCountry(rawCountryId) {
+    var requested = validString(rawCountryId) ? rawCountryId.trim() : 'prt';
+    var countries = [];
+    if (NSB.data && typeof NSB.data.getCountries === 'function') {
+      countries = NSB.data.getCountries(true) || [];
+    }
+    var match = null;
+    for (var i = 0; i < countries.length; i++) {
+      if (countries[i] && String(countries[i].id) === requested) { match = countries[i]; break; }
+    }
+    if (!match) {
+      for (var j = 0; j < countries.length; j++) {
+        if (countries[j] && String(countries[j].id) === 'prt') { match = countries[j]; break; }
+      }
+    }
+    if (!match) {
+      var rawMatch = findRawCountry(requested);
+      if (rawMatch && (typeof rawMatch.playable === 'undefined' || rawMatch.playable)) match = rawMatch;
+    }
+    if (!match) {
+      var rawPrt = findRawCountry('prt');
+      if (rawPrt && (typeof rawPrt.playable === 'undefined' || rawPrt.playable)) match = rawPrt;
+    }
+    if (!match && NSB.data && typeof NSB.data.getCountry === 'function') {
+      match = NSB.data.getCountry('prt');
+    }
+    return match || null;
+  }
+
+  function isValidDivisionId(val) {
+    if (typeof val === 'number') return isFinite(val);
+    if (typeof val === 'string') return val.trim() !== '';
+    return false;
+  }
+
+  function normalizeRatingValue(val) {
+    if (typeof val === 'number') return isFinite(val) ? val : undefined;
+    if (typeof val === 'string' && val.trim() !== '') {
+      var n = Number(val);
+      if (isFinite(n)) return n;
+    }
+    return undefined;
+  }
+
+  function sanitizeWorldValue(value, depth, seen) {
+    if (typeof value === 'undefined') return undefined;
+    if (value === null) return null;
+    if (typeof value === 'number') return isFinite(value) ? value : undefined;
+    if (typeof value === 'string' || typeof value === 'boolean') return value;
+    if (typeof value !== 'object') return undefined;
+    if (depth > 20) return undefined;
+    if (!seen) seen = [];
+    if (seen.indexOf(value) !== -1) return undefined;
+    seen.push(value);
+    var result;
+    if (Array.isArray(value)) {
+      result = [];
+      for (var i = 0; i < value.length; i++) {
+        var cleanItem = sanitizeWorldValue(value[i], depth + 1, seen);
+        if (typeof cleanItem !== 'undefined') result.push(cleanItem);
+      }
+    } else {
+      result = {};
+      Object.keys(value).forEach(function (key) {
+        var cleanVal = sanitizeWorldValue(value[key], depth + 1, seen);
+        if (typeof cleanVal !== 'undefined') result[key] = cleanVal;
+      });
+    }
+    seen.pop();
+    return result;
+  }
+
   NSB.core.createCareerState = function (config) {
+    config = config || {};
+    var hasWorldCatalog = Boolean(NSB.data.CLUBS && NSB.data.CLUBS.length && NSB.data.WORLD_DIVISIONS && NSB.data.WORLD_DIVISIONS.length);
+    var isLegacyTeamArg = Boolean(config && config.teamId && NSB.data.LEGACY_CLUB_MAP && Object.prototype.hasOwnProperty.call(NSB.data.LEGACY_CLUB_MAP, String(config.teamId)));
+    var wantWorld = hasWorldCatalog && config && config.worldMode !== false && (
+      config.worldMode === true ||
+      Boolean(config.countryId) ||
+      (config.divisionId && typeof config.divisionId === 'string') ||
+      (config.teamId && !isLegacyTeamArg && NSB.data.getWorldClub && Boolean(NSB.data.getWorldClub(config.teamId)))
+    );
+
     var pos = NSB.data.POSITIONS.find(function (p) { return p.id === config.position; }) || NSB.data.POSITIONS[0];
-    var division = NSB.data.getDivision(3);
-    var starterTeam = division.teams.find(function (t) { return t.id === config.teamId; }) || division.teams[0];
+    var division;
+    var starterTeam;
+    var countryId;
+    var nationality;
+    var scheduleRules;
+
+    if (wantWorld) {
+      var country = resolvePlayableCountry(config.countryId);
+      if (!country) {
+        country = findRawCountry('prt') || { id: 'prt', tier3Id: 'prt-3' };
+      } else if (!validString(country.tier3Id)) {
+        var rawCountry = findRawCountry(country.id);
+        if (rawCountry && validString(rawCountry.tier3Id)) country = rawCountry;
+      }
+      countryId = validString(country.id) ? String(country.id) : 'prt';
+      nationality = config.nationality || countryId;
+
+      division = (config.divisionId !== undefined && config.divisionId !== null && config.divisionId !== '')
+        ? NSB.data.getWorldDivision(config.divisionId)
+        : null;
+      if (!division && validString(country.tier3Id)) {
+        division = NSB.data.getWorldDivision(country.tier3Id);
+      }
+      if (!division && NSB.data.getWorldDivisions) {
+        var countryDivisions = NSB.data.getWorldDivisions(countryId);
+        division = countryDivisions.length ? countryDivisions[0] : null;
+      }
+      if (!division) {
+        division = NSB.data.getWorldDivision('prt-3');
+      }
+      if (!division) {
+        division = NSB.data.getDivision(3);
+      }
+
+      var divisionClubs = NSB.data.getWorldClubsByDivision ? NSB.data.getWorldClubsByDivision(division.id) : [];
+      if (!Array.isArray(divisionClubs)) divisionClubs = [];
+      starterTeam = divisionClubs.find(function (t) { return t && t.id === config.teamId; }) || divisionClubs[0];
+      if (!starterTeam) {
+        starterTeam = (division.teams && division.teams[0]) || { id: '', name: 'Equipa', rating: 50 };
+      }
+
+      scheduleRules = normalizeScheduleRules(
+        config.scheduleRules,
+        NSB.core.getDefaultScheduleRules(config.schedulePreset || 'compact')
+      );
+    } else {
+      division = NSB.data.getDivision(3);
+      starterTeam = division.teams.find(function (t) { return t.id === config.teamId; }) || division.teams[0];
+      countryId = config.countryId || 'prt';
+      nationality = config.nationality || config.countryId || 'prt';
+      scheduleRules = NSB.core.getDefaultScheduleRules(config.schedulePreset || 'compact');
+    }
 
     var state = {
-      version: 2,
+      version: wantWorld ? 3 : 2,
       createdAt: Date.now(),
       player: {
         name: (config.name || 'Alex Silva').trim(),
+        countryId: countryId,
+        nationality: nationality,
         age: 18,
         number: Number(config.number) || 10,
         position: pos.id,
@@ -34,7 +349,12 @@
         consecutiveDnps: 0,
         recentForm: [], // last 5 matches: { rating, efficiency, points, assists, minutes, plusMinus }
         wage: division.baseWage,
-        contract: {
+        contract: wantWorld ? {
+          seasonsLeft: 1,
+          totalSeasons: 1,
+          winBonus: division.winBonus,
+          pointBonus: 0
+        } : {
           seasonsLeft: 1,
           winBonus: division.winBonus,
           pointBonus: 0
@@ -131,7 +451,24 @@
           ratingSum: 0
         }
       },
-      season: {
+      season: wantWorld ? {
+        number: 1,
+        phase: 'regular',
+        currentDay: 15,
+        round: 0,
+        leagues: {},
+        fixtures: [],
+        standings: [],
+        topScorers: [],
+        finished: false,
+        cup: null,
+        domesticCups: {},
+        supercups: {},
+        europe: null,
+        intl: null,
+        pendingSpecialMatch: null,
+        calendar: null
+      } : {
         number: 1,
         round: 0,
         leagues: {},
@@ -142,6 +479,16 @@
         cup: null,
         pendingSpecialMatch: null, // { competition: 'cup' | 'intl', ... }
         calendar: null
+      },
+      settings: {
+        namePackId: (NSB.data.namePacks && NSB.data.namePacks.getActivePackId) ? NSB.data.namePacks.getActivePackId() : 'safe-default',
+        scheduleRules: scheduleRules
+      },
+      world: {
+        clubDivisionMap: NSB.core.buildDefaultClubDivisionMap(),
+        clubRatings: NSB.core.buildDefaultClubRatings(),
+        euroQualifiers: { euroleague: [], eurocup: [], bcl: [], fec: [] },
+        history: { championsBySeason: [], euroWinnersBySeason: [] }
       },
       casinoStats: {
         netProfit: 0,
@@ -184,12 +531,104 @@
   NSB.core.migrateState = function (state) {
     if (!state || !state.player) return state;
     var p = state.player;
-    var div = (NSB.data.hasDivision && NSB.data.hasDivision(p.divisionId))
-      ? NSB.data.getDivision(p.divisionId)
-      : NSB.data.getDivision(3);
-    p.divisionId = div.id;
-    if (!p.teamId || !div.teams.some(function (t) { return t.id === p.teamId; })) {
-      p.teamId = div.teams[0].id;
+    var worldMode = NSB.core.isWorldSave(state);
+
+    if (!state.world || typeof state.world !== 'object' || Array.isArray(state.world)) {
+      state.world = {};
+    }
+
+    var rawDivisionMap = state.world.clubDivisionMap;
+    if (!rawDivisionMap || typeof rawDivisionMap !== 'object' || Array.isArray(rawDivisionMap)) {
+      rawDivisionMap = {};
+    }
+    var clubDivisionMap = {};
+    Object.keys(rawDivisionMap).forEach(function (clubId) {
+      var value = rawDivisionMap[clubId];
+      if (isValidDivisionId(value)) clubDivisionMap[clubId] = value;
+    });
+    var defaultDivisionMap = NSB.core.buildDefaultClubDivisionMap();
+    Object.keys(defaultDivisionMap).forEach(function (clubId) {
+      if (!Object.prototype.hasOwnProperty.call(clubDivisionMap, clubId)) {
+        var value = defaultDivisionMap[clubId];
+        if (isValidDivisionId(value)) clubDivisionMap[clubId] = value;
+      }
+    });
+    state.world.clubDivisionMap = clubDivisionMap;
+
+    var rawRatings = state.world.clubRatings;
+    if (!rawRatings || typeof rawRatings !== 'object' || Array.isArray(rawRatings)) {
+      rawRatings = {};
+    }
+    var clubRatings = {};
+    Object.keys(rawRatings).forEach(function (clubId) {
+      var normalizedRating = normalizeRatingValue(rawRatings[clubId]);
+      if (typeof normalizedRating === 'number') clubRatings[clubId] = normalizedRating;
+    });
+    var defaultRatings = NSB.core.buildDefaultClubRatings();
+    Object.keys(defaultRatings).forEach(function (clubId) {
+      if (!Object.prototype.hasOwnProperty.call(clubRatings, clubId)) {
+        var normalizedDefault = normalizeRatingValue(defaultRatings[clubId]);
+        if (typeof normalizedDefault === 'number') clubRatings[clubId] = normalizedDefault;
+      }
+    });
+    state.world.clubRatings = clubRatings;
+
+    var rawEuroQualifiers = state.world.euroQualifiers;
+    if (!rawEuroQualifiers || typeof rawEuroQualifiers !== 'object' || Array.isArray(rawEuroQualifiers)) {
+      rawEuroQualifiers = {};
+    } else {
+      rawEuroQualifiers = sanitizeWorldValue(rawEuroQualifiers, 0, []);
+      if (!rawEuroQualifiers || typeof rawEuroQualifiers !== 'object' || Array.isArray(rawEuroQualifiers)) {
+        rawEuroQualifiers = {};
+      }
+    }
+    ['euroleague', 'eurocup', 'bcl', 'fec'].forEach(function (comp) {
+      if (!Array.isArray(rawEuroQualifiers[comp])) rawEuroQualifiers[comp] = [];
+    });
+    state.world.euroQualifiers = rawEuroQualifiers;
+
+    var rawHistory = state.world.history;
+    if (!rawHistory || typeof rawHistory !== 'object' || Array.isArray(rawHistory)) {
+      rawHistory = {};
+    } else {
+      rawHistory = sanitizeWorldValue(rawHistory, 0, []);
+      if (!rawHistory || typeof rawHistory !== 'object' || Array.isArray(rawHistory)) {
+        rawHistory = {};
+      }
+    }
+    if (!Array.isArray(rawHistory.championsBySeason)) rawHistory.championsBySeason = [];
+    if (!Array.isArray(rawHistory.euroWinnersBySeason)) rawHistory.euroWinnersBySeason = [];
+    state.world.history = rawHistory;
+
+    var div;
+    if (worldMode) {
+      div = (NSB.data.getWorldDivision && NSB.data.getWorldDivision(p.divisionId)) || null;
+      if (!div && NSB.data.getWorldDivision) div = NSB.data.getWorldDivision('prt-3');
+      if (!div) div = NSB.data.getDivision(3);
+      p.divisionId = div && div.id ? div.id : 'prt-3';
+    } else {
+      div = (NSB.data.hasDivision && NSB.data.hasDivision(p.divisionId))
+        ? NSB.data.getDivision(p.divisionId)
+        : NSB.data.getDivision(3);
+      p.divisionId = div.id;
+    }
+
+    if (worldMode) {
+      var worldClubs = (NSB.data.getWorldClubsByDivision && div && div.id)
+        ? NSB.data.getWorldClubsByDivision(div.id, state.world.clubDivisionMap)
+        : [];
+      if (!Array.isArray(worldClubs)) worldClubs = [];
+      if (!p.teamId || !worldClubs.some(function (t) { return t && t.id === p.teamId; })) {
+        p.teamId = worldClubs.length ? worldClubs[0].id : p.teamId;
+      }
+      p.countryId = validString(div && div.countryId) ? div.countryId.trim() : 'prt';
+      p.nationality = validString(p.nationality) ? p.nationality.trim() : p.countryId;
+    } else {
+      if (!p.teamId || !div.teams.some(function (t) { return t.id === p.teamId; })) {
+        p.teamId = div.teams[0].id;
+      }
+      p.countryId = validString(p.countryId) ? p.countryId.trim() : 'prt';
+      p.nationality = validString(p.nationality) ? p.nationality.trim() : (p.countryId || 'prt');
     }
     if (!p.name || typeof p.name !== 'string') p.name = 'Alex Silva';
     p.age = clamp(Math.round(safeNum(p.age, 18)), 16, 48);
@@ -212,6 +651,12 @@
       p.contract.seasonsLeft = Math.max(1, Math.round(safeNum(p.contract.seasonsLeft, 1)));
       p.contract.winBonus = Math.max(0, Math.round(safeNum(p.contract.winBonus, div.winBonus)));
       p.contract.pointBonus = Math.max(0, Math.round(safeNum(p.contract.pointBonus, 0)));
+    }
+    if (worldMode) {
+      p.contract.totalSeasons = Math.max(
+        p.contract.seasonsLeft,
+        Math.round(safeNum(p.contract.totalSeasons, p.contract.seasonsLeft))
+      );
     }
 
     var basePos = NSB.data.POSITIONS.find(function (pos) { return pos.id === p.position; }) || NSB.data.POSITIONS[0];
@@ -325,6 +770,24 @@
 
     if (!Array.isArray(p.recentForm)) p.recentForm = [];
 
+    if (!state.settings || typeof state.settings !== 'object' || Array.isArray(state.settings)) {
+      state.settings = {};
+    }
+    var currentNamePackId = validString(state.settings.namePackId) ? state.settings.namePackId.trim() : '';
+    var resolvedNamePackId = currentNamePackId;
+    var namePacks = NSB.data && NSB.data.namePacks;
+    if (namePacks && typeof namePacks.getActivePackId === 'function') {
+      var syncedPackId = namePacks.getActivePackId(state);
+      if (validString(syncedPackId)) {
+        resolvedNamePackId = syncedPackId.trim();
+      } else if (!resolvedNamePackId) {
+        var activePackId = namePacks.getActivePackId();
+        if (validString(activePackId)) resolvedNamePackId = activePackId.trim();
+      }
+    }
+    state.settings.namePackId = resolvedNamePackId || 'safe-default';
+    state.settings.scheduleRules = NSB.core.getScheduleRules(state);
+
     if (!state.casinoStats || typeof state.casinoStats !== 'object') {
       state.casinoStats = { netProfit: 0, handsPlayed: 0 };
     }
@@ -339,41 +802,89 @@
       state.eventHistory = [];
     }
 
-    var hasLegacySeason = Boolean(
-      state.season && typeof state.season === 'object' &&
-      Array.isArray(state.season.fixtures) && state.season.fixtures.length &&
-      Array.isArray(state.season.standings) && state.season.standings.length
-    );
-    var hasMultiLeagues = Boolean(
-      state.season && typeof state.season === 'object' &&
-      state.season.leagues && typeof state.season.leagues === 'object' &&
-      state.season.leagues[String(p.divisionId)] &&
-      Array.isArray(state.season.leagues[String(p.divisionId)].fixtures) &&
-      state.season.leagues[String(p.divisionId)].fixtures.length
-    );
-
-    if (!hasLegacySeason && !hasMultiLeagues) {
-      state.season = state.season || { number: 1, round: 0, leagues: {}, fixtures: [], standings: [], topScorers: [], finished: false, cup: null, pendingSpecialMatch: null, calendar: null };
+    if (worldMode) {
+      if (!state.season || typeof state.season !== 'object' || Array.isArray(state.season)) {
+        state.season = {};
+      }
       state.season.number = Math.max(1, Math.round(safeNum(state.season.number, 1)));
-      if (NSB.systems.league && NSB.systems.league.initSeason) {
+
+      var hasWorldLeague = Boolean(
+        state.season.leagues && typeof state.season.leagues === 'object' &&
+        state.season.leagues[String(p.divisionId)] &&
+        Array.isArray(state.season.leagues[String(p.divisionId)].fixtures) &&
+        state.season.leagues[String(p.divisionId)].fixtures.length
+      );
+      if (!hasWorldLeague && NSB.systems.league && NSB.systems.league.initSeason) {
         NSB.systems.league.initSeason(state, p.divisionId);
       }
-    } else {
-      state.season.number = Math.max(1, Math.round(safeNum(state.season.number, 1)));
-      if (NSB.systems.league && NSB.systems.league.ensureLeagues) {
-        NSB.systems.league.ensureLeagues(state);
-      } else {
-        state.season.round = clamp(Math.round(safeNum(state.season.round, 0)), 0, state.season.fixtures.length);
-        if (!Array.isArray(state.season.topScorers)) state.season.topScorers = [];
+
+      if (!state.season || typeof state.season !== 'object' || Array.isArray(state.season)) {
+        state.season = {};
       }
-      if (typeof state.season.cup === 'undefined' || !state.season.cup) {
-        NSB.systems.league.initCup(state);
+      state.season.number = Math.max(1, Math.round(safeNum(state.season.number, 1)));
+      state.season.phase = validString(state.season.phase) ? state.season.phase.trim() : 'regular';
+      state.season.currentDay = (state.season.currentDay === null ||
+        typeof state.season.currentDay === 'undefined' ||
+        !isFinite(Number(state.season.currentDay)))
+        ? 15
+        : Math.max(1, Math.round(Number(state.season.currentDay)));
+      if (!state.season.domesticCups || typeof state.season.domesticCups !== 'object' || Array.isArray(state.season.domesticCups)) {
+        state.season.domesticCups = {};
+      }
+      if (!state.season.supercups || typeof state.season.supercups !== 'object' || Array.isArray(state.season.supercups)) {
+        state.season.supercups = {};
+      }
+      if (!state.season.leagues || typeof state.season.leagues !== 'object' || Array.isArray(state.season.leagues)) {
+        state.season.leagues = {};
       }
       if (typeof state.season.pendingSpecialMatch === 'undefined') {
         state.season.pendingSpecialMatch = null;
       }
-      if (!state.season.calendar && NSB.systems.calendar) {
-        NSB.systems.calendar.ensureCalendar(state);
+
+      if (NSB.systems.league && NSB.systems.league.ensureLeagues) {
+        NSB.systems.league.ensureLeagues(state);
+      } else if (!hasWorldLeague && NSB.systems.league && NSB.systems.league.initSeason) {
+        NSB.systems.league.initSeason(state, p.divisionId);
+      } else if (!Array.isArray(state.season.topScorers)) {
+        state.season.topScorers = [];
+      }
+    } else {
+      var hasLegacySeason = Boolean(
+        state.season && typeof state.season === 'object' &&
+        Array.isArray(state.season.fixtures) && state.season.fixtures.length &&
+        Array.isArray(state.season.standings) && state.season.standings.length
+      );
+      var hasMultiLeagues = Boolean(
+        state.season && typeof state.season === 'object' &&
+        state.season.leagues && typeof state.season.leagues === 'object' &&
+        state.season.leagues[String(p.divisionId)] &&
+        Array.isArray(state.season.leagues[String(p.divisionId)].fixtures) &&
+        state.season.leagues[String(p.divisionId)].fixtures.length
+      );
+
+      if (!hasLegacySeason && !hasMultiLeagues) {
+        state.season = state.season || { number: 1, round: 0, leagues: {}, fixtures: [], standings: [], topScorers: [], finished: false, cup: null, pendingSpecialMatch: null, calendar: null };
+        state.season.number = Math.max(1, Math.round(safeNum(state.season.number, 1)));
+        if (NSB.systems.league && NSB.systems.league.initSeason) {
+          NSB.systems.league.initSeason(state, p.divisionId);
+        }
+      } else {
+        state.season.number = Math.max(1, Math.round(safeNum(state.season.number, 1)));
+        if (NSB.systems.league && NSB.systems.league.ensureLeagues) {
+          NSB.systems.league.ensureLeagues(state);
+        } else {
+          state.season.round = clamp(Math.round(safeNum(state.season.round, 0)), 0, state.season.fixtures.length);
+          if (!Array.isArray(state.season.topScorers)) state.season.topScorers = [];
+        }
+        if (typeof state.season.cup === 'undefined' || !state.season.cup) {
+          NSB.systems.league.initCup(state);
+        }
+        if (typeof state.season.pendingSpecialMatch === 'undefined') {
+          state.season.pendingSpecialMatch = null;
+        }
+        if (!state.season.calendar && NSB.systems.calendar) {
+          NSB.systems.calendar.ensureCalendar(state);
+        }
       }
     }
 
@@ -389,7 +900,7 @@
     if (typeof p.trainedThisRound !== 'boolean') p.trainedThisRound = false;
     if (typeof p.interactedThisRound !== 'boolean') p.interactedThisRound = false;
     if (typeof p.restedThisRound !== 'boolean') p.restedThisRound = false;
-    state.version = 2;
+    state.version = worldMode ? 3 : 2;
 
     // Allow registered optional modules to migrate their isolated state slice
     if (NSB.core._registeredModules) {

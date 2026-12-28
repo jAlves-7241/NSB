@@ -21,20 +21,193 @@
     return NSB.core.clamp(v, min, max);
   }
 
+  function escHtml(value) {
+    if (value === undefined || value === null) return '';
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function numOr(value, fallback) {
+    var n = Number(value);
+    return isFinite(n) ? n : fallback;
+  }
+
+  var COMP_FALLBACK_SHORT = {
+    euroleague: 'EL',
+    eurocup: 'EC',
+    fiba_bcl: 'BCL',
+    fiba_europe_cup: 'FEC',
+    fiba_windows: 'INT',
+    fiba_eurobasket: 'EURO',
+    fiba_world_cup: 'MUND',
+    fiba_olympics: 'OLIM'
+  };
+
+  function isEuroOrFibaComp(comp) {
+    return comp === 'euroleague' || comp === 'eurocup' || comp === 'fiba_bcl' || comp === 'fiba_europe_cup' ||
+      comp === 'fiba_windows' || comp === 'fiba_eurobasket' || comp === 'fiba_world_cup' || comp === 'fiba_olympics';
+  }
+
+  function isEuroOrFibaSummerComp(comp) {
+    return comp === 'euroleague' || comp === 'eurocup' || comp === 'fiba_bcl' || comp === 'fiba_europe_cup' ||
+      comp === 'fiba_eurobasket' || comp === 'fiba_world_cup' || comp === 'fiba_olympics';
+  }
+
+  function isEuroClubComp(comp) {
+    return comp === 'euroleague' || comp === 'eurocup' || comp === 'fiba_bcl' || comp === 'fiba_europe_cup';
+  }
+
+  function isFibaComp(comp) {
+    return comp === 'fiba_windows' || comp === 'fiba_eurobasket' || comp === 'fiba_world_cup' || comp === 'fiba_olympics';
+  }
+
+  function getCompInfo(compId) {
+    if (compId === undefined || compId === null || compId === '') return {};
+    if (NSB.data && typeof NSB.data.getCompetition === 'function') {
+      try {
+        var raw = NSB.data.getCompetition(compId);
+        if (raw && typeof raw === 'object') return raw;
+        if (typeof raw === 'string' && raw !== '') return { name: raw };
+      } catch (e) {
+        return {};
+      }
+    }
+    return {};
+  }
+
+  function getCompShortName(compId, fallback) {
+    var info = getCompInfo(compId);
+    var short = info.shortName !== undefined && info.shortName !== null && String(info.shortName) !== ''
+      ? String(info.shortName)
+      : (info.short !== undefined && info.short !== null && String(info.short) !== ''
+        ? String(info.short)
+        : (info.abbr !== undefined && info.abbr !== null && String(info.abbr) !== '' ? String(info.abbr) : ''));
+    if (short) return short;
+    return fallback || COMP_FALLBACK_SHORT[compId] || '—';
+  }
+
+  function stageLabelFromFix(fix, fallback) {
+    if (!fix || typeof fix !== 'object') return fallback || 'FASE';
+    var keys = ['stageName', 'stageLabel', 'roundName', 'roundLabel', 'stage', 'round', 'shortLabel', 'phase'];
+    for (var i = 0; i < keys.length; i++) {
+      var val = fix[keys[i]];
+      if (val === undefined || val === null || val === '') continue;
+      if (typeof val === 'object') continue;
+      var text = String(val).trim();
+      if (text) return text;
+    }
+    return fallback || 'FASE';
+  }
+
   function getCompetitionStamp(fix, state) {
-    var comp = (fix && fix.competition) || 'league';
+    fix = fix || {};
+    var comp = fix.competition || 'league';
     if (comp === 'cup') {
-      var cupStages = ['QUARTOS', 'MEIAS', 'FINAL'];
-      var stage = (typeof fix.stageIndex === 'number' && cupStages[fix.stageIndex])
-        ? cupStages[fix.stageIndex]
-        : 'ELIMINATÓRIA';
-      return 'TAÇA · ' + stage;
+      var legacyCupStages = ['QUARTOS', 'MEIAS', 'FINAL'];
+      var stageName = (fix.stageName !== undefined && fix.stageName !== null && String(fix.stageName) !== '')
+        ? String(fix.stageName)
+        : ((typeof fix.stageIndex === 'number' && legacyCupStages[fix.stageIndex])
+            ? legacyCupStages[fix.stageIndex]
+            : 'ELIMINATÓRIA');
+      return 'TAÇA · ' + stageName;
     }
     if (comp === 'league_cup') return 'TAÇA DA LIGA · ' + (fix.shortLabel || 'RONDA');
-    if (comp === 'supercup') return 'SUPERTAÇA · FINAL';
-    if (comp === 'playoffs') return 'PLAYOFFS · ' + (fix.shortLabel || 'RONDA');
+    if (comp === 'supercup') {
+      var scStage = (fix.stageName !== undefined && fix.stageName !== null && String(fix.stageName) !== '')
+        ? String(fix.stageName)
+        : 'FINAL';
+      return 'SUPERTAÇA · ' + scStage;
+    }
+    if (comp === 'playoffs') {
+      var poLabel = (fix.stageName !== undefined && fix.stageName !== null && String(fix.stageName) !== '')
+        ? String(fix.stageName)
+        : ((fix.shortLabel !== undefined && fix.shortLabel !== null && String(fix.shortLabel) !== '')
+            ? String(fix.shortLabel)
+            : 'RONDA');
+      var poBestOf = numOr(fix.bestOf, 1);
+      if (poBestOf > 1) {
+        poLabel += ' · J' + Math.floor(numOr(fix.gameNum, 1));
+        if (fix.seriesScore !== undefined && fix.seriesScore !== null && String(fix.seriesScore) !== '') {
+          poLabel += ' (' + String(fix.seriesScore) + ')';
+        }
+      }
+      return 'PLAYOFFS · ' + poLabel;
+    }
     if (comp === 'intl') return 'SELEÇÃO · JOGO INT.';
-    return 'CAMPEONATO · J' + (state.season.round + 1);
+    if (comp === 'euroleague') return 'EUROLEAGUE · ' + stageLabelFromFix(fix, 'FASE');
+    if (comp === 'eurocup') return 'EUROCUP · ' + stageLabelFromFix(fix, 'FASE');
+    if (comp === 'fiba_bcl') return 'FIBA BCL · ' + stageLabelFromFix(fix, 'FASE');
+    if (comp === 'fiba_europe_cup') return 'FIBA EC · ' + stageLabelFromFix(fix, 'FASE');
+    if (comp === 'fiba_windows') return 'FIBA · QUALIFICAÇÃO';
+    if (comp === 'fiba_eurobasket') return 'EUROBASKET · ' + stageLabelFromFix(fix, 'FASE');
+    if (comp === 'fiba_world_cup') return 'MUNDIAL FIBA · ' + stageLabelFromFix(fix, 'FASE');
+    if (comp === 'fiba_olympics') return 'JOGOS OLÍMPICOS · ' + stageLabelFromFix(fix, 'FASE');
+    var roundNum = numOr(state && state.season && state.season.round, 0) + 1;
+    return 'CAMPEONATO · J' + roundNum;
+  }
+
+  function renderSeriesContextPill(fixture) {
+    if (!fixture) return '';
+    var comp = fixture.competition;
+    var isPlayoffs = comp === 'playoffs';
+    var isSupercup = comp === 'supercup';
+    var isEuroSeries = isEuroOrFibaSummerComp(comp);
+    if (!isPlayoffs && !isSupercup && !isEuroSeries) return '';
+    var pills = [];
+    var bo = numOr(fixture.bestOf, 1);
+    var hasScore = fixture.seriesScore !== undefined && fixture.seriesScore !== null && String(fixture.seriesScore) !== '';
+    var stageName = '';
+    if (fixture.stageName !== undefined && fixture.stageName !== null && String(fixture.stageName).trim() !== '') {
+      stageName = String(fixture.stageName).trim();
+    } else if (fixture.stage !== undefined && fixture.stage !== null && String(fixture.stage).trim() !== '') {
+      stageName = String(fixture.stage).trim();
+    }
+    var stageLow = stageName.toLowerCase();
+    var isFinal = fixture.isFinal === true || fixture.isFinal === 1 || fixture.isFinal === '1' ||
+      (stageLow !== '' && stageLow.indexOf('final') >= 0 && stageLow.indexOf('quart') < 0 &&
+        stageLow.indexOf('quarter') < 0 && stageLow.indexOf('semi') < 0 &&
+        stageLow.indexOf('meia') < 0 && stageLow.indexOf('four') < 0 && stageLow.indexOf('4') < 0);
+
+    if (fixture.isElimination) {
+      pills.push('<span class="pill pill-red">🔥 JOGO DE ELIMINAÇÃO</span>');
+    }
+    if (isSupercup) {
+      var scStage = stageName || 'FINAL';
+      pills.push('<span class="pill pill-gold">🏆 SUPERTAÇA · ' + escHtml(scStage) + '</span>');
+    }
+    if (isPlayoffs) {
+      if (bo > 1 || hasScore) {
+        var seriesTxt = 'SÉRIE';
+        if (bo > 1) seriesTxt += ' Bo' + Math.floor(bo);
+        if (hasScore) seriesTxt += ' · ' + String(fixture.seriesScore);
+        pills.push('<span class="pill pill-orange">' + escHtml(seriesTxt) + '</span>');
+      }
+      if (!pills.length) {
+        pills.push('<span class="pill pill-orange">PLAYOFFS</span>');
+      }
+      return pills.join(' ');
+    }
+    if (isEuroSeries) {
+      if (bo > 1 || hasScore) {
+        var seriesTxt2 = 'SÉRIE';
+        if (bo > 1) seriesTxt2 += ' Bo' + Math.floor(bo);
+        if (hasScore) seriesTxt2 += ' · ' + String(fixture.seriesScore);
+        pills.push('<span class="pill pill-orange">' + escHtml(seriesTxt2) + '</span>');
+      }
+      if (isFinal) {
+        pills.push('<span class="pill pill-gold">🏆 FINAL</span>');
+      }
+      if (!pills.length) return '';
+      return pills.join(' ');
+    }
+    if (!pills.length) {
+      pills.push('<span class="pill pill-orange">PLAYOFFS</span>');
+    }
+    return pills.join(' ');
   }
 
   function getTeamRecentForm(state, teamId, limit) {
@@ -89,10 +262,11 @@
     };
   }
 
-  function renderTapeCard(state, homeTeam, awayTeam, isLeague) {
+  function renderTapeCard(state, homeTeam, awayTeam, isLeague, fixture) {
     var h = getTeamOffDef(state, homeTeam, isLeague);
     var a = getTeamOffDef(state, awayTeam, isLeague);
     var tag = (h.isEst || a.isEst) ? 'Estimativa' : 'PTS / Jogo';
+    var seriesPillHtml = renderSeriesContextPill(fixture);
 
     var hOffPct = clamp(Math.round(((h.off - 52) / 48) * 100), 16, 100);
     var aOffPct = clamp(Math.round(((a.off - 52) / 48) * 100), 16, 100);
@@ -106,6 +280,9 @@
           '<h3 class="pm-mid-title">Comparação Direta</h3>' +
           '<span class="pm-mid-tag">' + tag + '</span>' +
         '</div>' +
+        (seriesPillHtml
+          ? '<div style="display:flex;flex-wrap:wrap;gap:5px;margin:-2px 0 8px;">' + seriesPillHtml + '</div>'
+          : '') +
         '<div class="pm-tape">' +
           '<div class="pm-tape-row">' +
             '<div class="pm-tape-head">' +
@@ -188,12 +365,81 @@
     );
   }
 
+  function renderPyramidCupMiniCard(state, cup, fixture, activeStage) {
+    var pid = state.player && state.player.teamId;
+    var stages = Array.isArray(cup.stages) ? cup.stages : [];
+    var stageIndex = Math.floor(numOr(activeStage, numOr(cup.stageIndex, 0)));
+    if (stageIndex < 0) stageIndex = 0;
+    if (stages.length && stageIndex >= stages.length) stageIndex = stages.length - 1;
+    var stageMatches = Array.isArray(stages[stageIndex]) ? stages[stageIndex] : [];
+
+    var stageName = '';
+    if (Array.isArray(cup.stageNames) && cup.stageNames[stageIndex] !== undefined && cup.stageNames[stageIndex] !== null && String(cup.stageNames[stageIndex]) !== '') {
+      stageName = String(cup.stageNames[stageIndex]);
+    } else if (fixture && fixture.stageName !== undefined && fixture.stageName !== null && String(fixture.stageName) !== '') {
+      stageName = String(fixture.stageName);
+    } else {
+      stageName = 'Eliminatória ' + (stageIndex + 1);
+    }
+
+    var rowsHtml = '';
+    for (var i = 0; i < stageMatches.length; i++) {
+      var m = stageMatches[i];
+      if (!m) continue;
+      var ht = m.homeId !== undefined && m.homeId !== null && NSB.data && typeof NSB.data.getTeamById === 'function'
+        ? NSB.data.getTeamById(m.homeId)
+        : null;
+      var at = m.awayId !== undefined && m.awayId !== null && NSB.data && typeof NSB.data.getTeamById === 'function'
+        ? NSB.data.getTeamById(m.awayId)
+        : null;
+      var hName = ht && ht.name !== undefined && ht.name !== null ? String(ht.name) : 'Equipa';
+      var aName = at && at.name !== undefined && at.name !== null ? String(at.name) : 'Equipa';
+      var isMine = pid !== undefined && pid !== null &&
+        (String(m.homeId) === String(pid) || String(m.awayId) === String(pid));
+      rowsHtml +=
+        '<div class="flex-between" style="padding:5px 6px;border-bottom:1px solid var(--border-subtle);gap:6px;' +
+          (isMine ? 'background:#FFF1EB;border-left:3px solid var(--orange);font-weight:800;' : '') + '">' +
+          '<span style="font-size:11.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' +
+            escHtml(hName) + ' vs ' + escHtml(aName) +
+          '</span>' +
+          (m.played
+            ? '<span class="pill pill-dark" style="flex-shrink:0;">' + escHtml(Math.floor(numOr(m.homeScore, 0))) + ' - ' + escHtml(Math.floor(numOr(m.awayScore, 0))) + '</span>'
+            : '<span class="pill pill-orange" style="flex-shrink:0;">A JOGAR</span>') +
+        '</div>';
+    }
+    if (!rowsHtml) {
+      rowsHtml = '<div style="font-size:11.5px;color:var(--text-muted);padding:6px;">Sorteio ainda por realizar.</div>';
+    }
+
+    var stageCount = (Array.isArray(cup.stageNames) && cup.stageNames.length)
+      ? cup.stageNames.length
+      : stages.length;
+    var stageCounter = stageCount > 0 ? ((stageIndex + 1) + '/' + stageCount) : 'Eliminatória';
+
+    return (
+      '<div class="card pm-mid-card">' +
+        '<div class="pm-mid-head">' +
+          '<h3 class="pm-mid-title">Quadro da Taça</h3>' +
+          '<span class="pill pill-gold" style="font-size:9.5px;padding:1px 6px;">' + escHtml(stageCounter) + '</span>' +
+        '</div>' +
+        '<div style="font-family:var(--font-display);font-size:12.5px;font-weight:900;text-transform:uppercase;margin-bottom:4px;">' +
+          escHtml(stageName) +
+        '</div>' +
+        '<div>' + rowsHtml + '</div>' +
+      '</div>'
+    );
+  }
+
   function renderCupMiniBracket(state, fixture) {
     var cup = state.season && state.season.cup;
     if (!cup || !cup.stages || !cup.stages.length) return '';
 
     var pid = state.player.teamId;
-    var activeStage = typeof fixture.stageIndex === 'number' ? fixture.stageIndex : cup.stageIndex;
+    var activeStage = (fixture && typeof fixture.stageIndex === 'number') ? fixture.stageIndex : cup.stageIndex;
+    var isPyramidCup = Boolean(cup.pyramidCup) || (Array.isArray(cup.stages) && cup.stages.length > 3);
+    if (isPyramidCup) {
+      return renderPyramidCupMiniCard(state, cup, fixture, activeStage);
+    }
 
     function getMatchInfo(sIdx, mIdx) {
       var st = cup.stages[sIdx];
@@ -321,8 +567,8 @@
       var div = NSB.data.getDivision(p.divisionId);
       var comp = fixture.competition || 'league';
       var isLeague = comp === 'league';
-      var isCup = comp === 'cup';
-      var isIntl = comp === 'intl';
+      var isCup = (comp === 'cup') || isEuroClubComp(comp);
+      var isIntl = (comp === 'intl') || isFibaComp(comp);
 
       var fixKey = comp + '-' + fixture.homeId + '-' + fixture.awayId + '-' + state.season.round;
       if (fixKey !== lastFixtureKey) {
@@ -376,7 +622,7 @@
               '</div>' +
               '<div class="pm-tunnel-center">' +
                 '<div class="pm-tunnel-vs">VS</div>' +
-                '<div class="pm-tunnel-div">' + (isCup ? 'TAÇA' : (isIntl ? 'POR' : div.shortName)) + '</div>' +
+                '<div class="pm-tunnel-div">' + escHtml(isEuroOrFibaComp(comp) ? getCompShortName(comp) : (isCup ? 'TAÇA' : (isIntl ? 'POR' : div.shortName))) + '</div>' +
               '</div>' +
               '<div class="pm-tunnel-team">' +
                 NSB.ui.icons.teamCrest(away, 42) +
@@ -389,7 +635,7 @@
 
           // 2. Clean Paper Middle (fits strictly with zero scroll)
           '<div class="pm-tunnel-mid">' +
-            renderTapeCard(state, home, away, isLeague) +
+            renderTapeCard(state, home, away, isLeague, fixture) +
             contextHtml +
             (activeMods.length
               ? '<div class="pm-mods-row">' +

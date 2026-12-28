@@ -47,13 +47,16 @@
       return gainedLevels;
     },
 
-    // Classic NSS Skill Decay if a skill is neglected for 6+ matches (Trainer protects!)
-    applySkillDecayCheck: function (state) {
+    // Classic NSS Skill Decay if a skill is neglected for threshold+ matches (Trainer protects!)
+    applySkillDecayCheck: function (state, decayThreshold) {
       var p = state.player;
       var trainer = NSB.core.getActiveTrainer(state);
       var protection = trainer ? trainer.decayProtection : 0;
       if (protection >= 1.0) return [];
 
+      var threshold = (typeof decayThreshold === 'number' && isFinite(decayThreshold) && decayThreshold >= 4)
+        ? Math.round(decayThreshold)
+        : 6;
       var decayed = [];
       var curGames = p.careerStats.games;
       if (!p.skillLastUsed) return decayed;
@@ -61,11 +64,11 @@
       SKILL_META.forEach(function (meta) {
         var last = p.skillLastUsed[meta.key] || 0;
         var idle = curGames - last;
-        if (idle >= 6 && p.skills[meta.key] > 18) {
+        if (idle >= threshold && p.skills[meta.key] > 18) {
           var chance = 0.22 * (1 - protection);
           if (Math.random() < chance) {
             p.skills[meta.key] -= 1;
-            p.skillLastUsed[meta.key] = curGames - 3;
+            p.skillLastUsed[meta.key] = curGames - Math.max(2, Math.floor(threshold / 2));
             decayed.push(meta.label);
           }
         }
@@ -81,8 +84,13 @@
       var p = state.player;
       var trainer = NSB.core.getActiveTrainer(state);
       if (trainer && trainer.decayProtection >= 1.0) return false;
+      var threshold = 6;
+      if (NSB.core && typeof NSB.core.isWorldSave === 'function' && NSB.core.isWorldSave(state)) {
+        var rules = NSB.core.getScheduleRules ? NSB.core.getScheduleRules(state) : null;
+        threshold = (rules && rules.domesticLegs >= 2) ? 10 : 7;
+      }
       var last = (p.skillLastUsed && p.skillLastUsed[skillKey]) || 0;
-      return (p.careerStats.games - last) >= 5;
+      return (p.careerStats.games - last) >= (threshold - 1);
     },
 
     completeDrill: function (state, skillKey, quality, starsEarned) {

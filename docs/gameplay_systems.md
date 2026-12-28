@@ -39,23 +39,50 @@ O motor de jogo da carreira foi unificado numa única simulação posse-a-posse,
 
 ---
 
-## 2. Competições
+## 2. Competições — Ecossistema Europeu Stage 2
 
-### Liga Nacional (3 Divisões)
-- **Divisão 3 (`Liga Distrital Pro`)**: salário base €35, prémio vitória €20, OVR 51–58.
-- **Divisão 2 (`ProLiga Nacional`)**: salário base €85, prémio vitória €45, OVR 62–68.
-- **Divisão 1 (`Superliga Elite`)**: salário base €180, prémio vitória €95, OVR 75–82.
-- Calendário a **duas voltas** (8 equipas = **14 jornadas**). Vitória = 2 pts, Derrota = 1 pt.
-- **Subida**: Top 2 (Div. 3 → Div. 2 → Div. 1). **Descida**: Últimos 2 (Div. 1 → Div. 2 → Div. 3).
+> Saves `v2` legados (Portugal, 3 divisões de 8 clubes) continuam compatíveis e são promovidos automaticamente para `v3` no fim da época via `upgradeLegacySaveToWorld`.
 
-### 🏆 Taça Nacional (Eliminatórias)
-- Quadro de **8 clubes** sorteados aleatoriamente de todas as 3 divisões no início da época.
-- Disputa-se em eliminatórias a 1 jogo intercaladas após as jornadas **3 (Quartos-de-Final)**, **7 (Meias-Finais)** e **11 (Final)**.
-- Prémios: +€65 por eliminatória vencida, **+€250** e troféu na Sala de Troféus ao vencer a Final.
+### 9 Países Jogáveis & 27 Divisões (426 clubes domésticos + 12 convidados Rest-of-Europe = 438 clubes)
+- **Países e códigos**: Espanha (`esp`), Turquia (`tur`), Grécia (`gre`), Itália (`ita`), França (`fra`), Alemanha (`ger`), Liga Adriática (`adr`), Lituânia (`ltu`) e Portugal (`prt`).
+- Cada país tem **3 escalões** (Div. 1, Div. 2, Div. 3) com o número autêntico de clubes, totalizando **426 clubes domésticos**; juntam-se **12 clubes convidados Rest-of-Europe** (`GUEST_CLUBS`) para um catálogo europeu de **438 clubes**.
 
-### 🇵🇹 Seleção Nacional
-- Convocatória automática após as jornadas **5** e **10** quando a reputação do jogador atinge **≥ 2.4★**.
-- Jogos contra seleções internacionais (OVR 79–88), com salário majorado (`1.35x`), bónus de vitória (+€120) e grande impulso em Adeptos (+8%).
+### Pacotes de Nomes Duplos (`safe-default` / `real-names` / `custom`)
+- A carreira arranca com nomes seguros (`safe-default`), com troca instantânea de **1 clique** em **Opções** ou na **Criação de Carreira** para o pacote de nomes reais (`real-names`).
+- O pacote `custom` permite **importação/exportação `.json`** de nomes personalizados.
+
+### Calendário Baseado em Datas (18 Set → 30 Jun) & Presets de Ritmo
+- **Compacto Autêntico (Padrão)**: 1 volta (`1×`) em ligas com >10 equipas (com auto-escala para `2×` / 18 jornadas em ligas `≤ 10` equipas, como a Lituânia Div. 1), mantendo cadência realista de **4–7 dias** entre jogos de liga (**1–3 dias** em semanas de Taça/Europa).
+- **Completo Autêntico (`2×`)**: época regular a duas voltas, selecionável na criação de carreira.
+- A época decorre entre **18 de Setembro e 30 de Junho** (`currentDay` 1–286).
+
+### Playoffs Autênticos & Políticas Reais de Subida/Descida
+- **Playoffs de Campeão**: Top 8, com **Play-In** onde aplicável e séries **Bo3/Bo5**.
+- **Playoffs de Promoção** consoante cada país:
+  - `direct_plus_playoff`: Espanha, Turquia, Itália, França, Grécia, Adriática-3 e Lituânia-3.
+  - `playoff_finalists`: Alemanha ProA/ProB e Portugal Proliga/CN1.
+  - `playoff_champion`: ABA 2 e Lituânia NKL.
+- **Subidas e descidas reais**: movimentam fisicamente os clubes entre divisões de época para época, conservando sempre os **426 lugares** domésticos.
+
+### Taça Nacional Piramidal (6 Rondas) & Supertaça de Pré-Época
+- **Taça Nacional Piramidal**: permite a clubes da Div. 3 e Div. 2 entrar mais cedo — **Ronda 0 Prelim** (Div. 3) → **Ronda 1 Qualif** (Div. 2 + 3) → **Ronda 2 Oitavos** (os 8 qualificados recebem o Top 8 da Div. 1) → **Final 8** (Quartos → Meias → Final).
+- **Supertaça**: em Setembro (**Final** ou **Final 4**) entre os campeões/finalistas da época anterior.
+
+### Competições Europeias (102 Clubes Disjuntos)
+- **EuroLeague (18 clubes)**: licenças permanentes + campeão da EuroCup + melhores classificados; fase regular + Play-In + Playoffs Bo5 + Final Four.
+- **EuroCup (20 clubes)**: 2 grupos de 10 + Playoffs; o campeão sobe automaticamente à EuroLeague na época seguinte.
+- **FIBA Basketball Champions League (32 clubes)**: grupos de 4 + Play-In / Oitavos / Quartos / Final Four.
+- **FIBA Europe Cup (32 clubes)**: grupos de 4 + Play-In / Oitavos / Quartos / Final Four.
+- Total de **102 clubes disjuntos** (18 EL + 20 EC + 32 BCL + 32 FEC), garantindo que nenhum clube participa em duas taças continentais na mesma época.
+
+### Ciclo Internacional FIBA (4 Anos) & Cláusula de Seleção
+- **24 Seleções Nacionais**; convocatórias guiadas por `player.nationality` nas **Janelas FIBA** (Nov/Fev) e nos grandes torneios de Verão.
+- Ciclo real de 4 anos: **Época 1: EuroBasket** → **Época 2: Folga** → **Época 3: Mundial FIBA** → **Época 4: Jogos Olímpicos**, com medalhas **Ouro/Prata/Bronze**.
+- **Sobreposição realista** EuroLeague vs. Janelas FIBA (~**18%** de conflito), respeitando a cláusula negociável `🌍 Cláusula Seleção (FIBA)` (`'free'` vs `'club_priority'`) nos contratos de clubes de EuroLeague.
+
+### Prémios de Época & Mercado Europeu de Transferências
+- **Prémios individuais** no fim da época (`MVP da Liga`, `Melhor Marcador`, `MVP das Finais`, etc.) exibidos no modal de fim de época.
+- **Mercado livre completo** no fim de cada época, com ofertas locais, mudança de país (`transfer-abroad`) e propostas de gigantes da EuroLeague (`transfer-euroleague`).
 
 ---
 
@@ -70,14 +97,25 @@ O motor de jogo da carreira foi unificado numa única simulação posse-a-posse,
 
 ---
 
-## 4. Treino, XP & Decaimento de Skills
+## 4. Treino, XP, Decaimento & Quick-Sim Anti-Exploit
 
 - **Drills 2D ilimitados entre jogos** enquanto tiveres energia suficiente: custo base **`-40⚡`** (reduzido pelos Preparadores Físicos: Prof. Ricardo **`38⚡`**, Coach Helena **`35⚡`**, Mestre Kazuo **`33⚡`**). Composto por 3 tentativas em `<canvas>`:
   - `3/3★` (Perfeito): **105 XP** base + `+3%` Treinador
   - `2/3★` (Bom): **68 XP** base + `+1%` Treinador
   - `0–1/3★` (Concluído): **34 XP** base + `+1%` Treinador
 - **XP necessário por nível**: `40 + floor(nível * 1.45)`.
-- **Decaimento (Clássico NSS)**: qualquer skill não usada ou treinada durante **6+ jogos** (e com nível > 18) ganha o aviso `⚠️ Risco -1` e tem 22% de probabilidade por jogo de perder 1 ponto — salvo se tiveres um **Preparador Físico** contratado.
+- **Escalamento Orgânico de XP (Mundo `v3`)**: o XP é escalado pelo preset de calendário — **`0.52×` no Compacto** e **`0.34×` no Completo** — com um amortecimento adicional de **`0.80×` acima do nível 78**. Isto produz uma progressão orgânica de **~`+5–7 OVR` por época**, sem bloqueios artificiais nos treinos.
+- **Decaimento (Clássico NSS)**: qualquer skill não usada ou treinada durante **7+ jogos no Compacto** ou **10+ jogos no Completo** (e com nível > 18) ganha o aviso `⚠️ Risco -1` e tem 22% de probabilidade por jogo de perder 1 ponto — salvo se tiveres um **Preparador Físico** contratado.
+
+### Simulação Rápida Anti-Exploit (`quickSim.js`)
+
+- **Botões no Hub**: `⏩ SIMULAR` (avança 1 jogo) e `⏭️ ATÉ JOGO CHAVE` (avança até ao próximo jogo relevante), ambos com **Resumo de Simulação** detalhado.
+- **Motor e desempenho conservador**: usa o mesmo `NSB.match.model.simulateGame` das partidas ao vivo/IA, com nota média ~`5.5–7.2`, sem estatísticas inflacionadas, **multiplicador estrito de `0.60× XP`** e desgaste real de energia/carga.
+- **Política configurável em Opções**:
+  - `🔒 Playoffs/Finais Só Jogáveis` **(padrão)**;
+  - `⏩ Permitir em Todos os Jogos` (com modal de confirmação em eliminatórias);
+  - `⛔ Desativar Simulação`.
+- **Critérios de paragem do `ATÉ JOGO CHAVE`**: pára automaticamente em jogos de **4★/5★**, eliminatórias/Taça/Europa/FIBA, **energia `< 35%`** ou **dilemas pendentes**.
 
 ---
 
@@ -95,6 +133,7 @@ O motor de jogo da carreira foi unificado numa única simulação posse-a-posse,
 - Disponível no **fim de cada época** ou a qualquer momento via **Pedido de Transferência** (`Vida → Clube`).
 - Permite negociar **Salário/Jogo**, **Prémio de Vitória**, **Bónus por Ponto** e **Duração (1–3 épocas)**.
 - Cada clube tem um teto escondido baseado na oferta inicial + tier do Agente. Pedidos excessivos consomem `1–2` barras de **Paciência do Presidente**; a 0 barras a proposta é retirada da mesa.
+- **Cláusula de Seleção (FIBA)**: em contratos de clubes de EuroLeague, é negociável a cláusula `🌍 Cláusula Seleção (FIBA)` (`contract.fibaReleaseClause`): `'free'` liberta o jogador para as Janelas FIBA; `'club_priority'` dá prioridade ao clube em caso de sobreposição de calendário.
 
 ---
 

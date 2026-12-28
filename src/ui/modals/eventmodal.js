@@ -1,6 +1,91 @@
 (function (NSB) {
   'use strict';
 
+  function escHtml(value) {
+    if (value === undefined || value === null) return '';
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  var AWARD_LABELS = {
+    mvp: '🏅 MVP da Liga',
+    league_mvp: '🏅 MVP da Liga',
+    season_mvp: '🏅 MVP da Liga',
+    regular_season_mvp: '🏅 MVP da Liga',
+    mvp_da_liga: '🏅 MVP da Liga',
+    scoring_champion: '🎯 Melhor Marcador',
+    top_scorer: '🎯 Melhor Marcador',
+    points_leader: '🎯 Melhor Marcador',
+    scorer: '🎯 Melhor Marcador',
+    melhor_marcador: '🎯 Melhor Marcador',
+    finals_mvp: '👑 MVP das Finais',
+    playoff_mvp: '👑 MVP das Finais',
+    finalsmvp: '👑 MVP das Finais',
+    mvp_das_finais: '👑 MVP das Finais',
+    champion: '🏆 Campeão',
+    league_champion: '🏆 Campeão',
+    all_star: '⭐ All-Star',
+    allstar: '⭐ All-Star',
+    rookie_of_the_year: '🌟 Revelação do Ano',
+    roy: '🌟 Revelação do Ano',
+    defensive_player_of_the_year: '🛡️ Melhor Defesa',
+    dpoy: '🛡️ Melhor Defesa',
+    assists_leader: '🎯 Melhor Assistente',
+    rebounds_leader: '💪 Melhor Ressaltador'
+  };
+
+  function normalizeAwardKey(value) {
+    return String(value === undefined || value === null ? '' : value)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+  }
+
+  function formatAward(award) {
+    if (award === undefined || award === null) return '';
+    if (typeof award === 'string') {
+      var rawStr = award.trim();
+      if (!rawStr) return '';
+      var mapped = AWARD_LABELS[normalizeAwardKey(rawStr)];
+      if (mapped) return mapped;
+      return escHtml(rawStr);
+    }
+    if (typeof award !== 'object') return '';
+    if (award.won === false) return '';
+
+    var rawCandidates = [award.label, award.title, award.name, award.text, award.description, award.id, award.key, award.type, award.code];
+    var raw = '';
+    for (var i = 0; i < rawCandidates.length; i++) {
+      var cand = rawCandidates[i];
+      if (typeof cand === 'string' && cand.trim()) {
+        raw = cand.trim();
+        break;
+      }
+    }
+
+    var keyCandidates = [award.id, award.key, award.type, award.code, award.slug, award.label, award.title, award.name, award.text];
+    for (var j = 0; j < keyCandidates.length; j++) {
+      var key = normalizeAwardKey(keyCandidates[j]);
+      if (key && AWARD_LABELS[key]) return AWARD_LABELS[key];
+    }
+
+    var emoji = '';
+    if (typeof award.emoji === 'string' && award.emoji.trim()) emoji = award.emoji.trim();
+    else if (typeof award.icon === 'string' && award.icon.trim()) emoji = award.icon.trim();
+
+    if (raw) {
+      if (emoji && raw.indexOf(emoji) !== 0) return escHtml(emoji + ' ' + raw);
+      return escHtml(raw);
+    }
+    if (emoji) return escHtml(emoji);
+    return '';
+  }
+
   NSB.ui.modals.event = {
     openDilemma: function () {
       var state = NSB.core.store.getState();
@@ -85,8 +170,30 @@
 
         var remaining = info.offers.filter(function (_, idx) { return rejected.indexOf(idx) === -1; });
 
+        var awardsList = (state && state.season && Array.isArray(state.season.awards)) ? state.season.awards : [];
+        var awardsTexts = [];
+        for (var aIdx = 0; aIdx < awardsList.length; aIdx++) {
+          var awardTxt = formatAward(awardsList[aIdx]);
+          if (awardTxt && awardsTexts.indexOf(awardTxt) === -1) awardsTexts.push(awardTxt);
+        }
+        var awardsBannerHtml = '';
+        if (awardsList.length) {
+          awardsBannerHtml =
+            '<div style="margin:0 0 10px;padding:8px 10px;border:1.5px solid #7A5600;border-radius:10px;background:linear-gradient(135deg,#FFF8DC,#FFE58A);box-shadow:2px 2px 0 #000;">' +
+              '<div style="font-family:var(--font-display);font-weight:900;font-size:11px;letter-spacing:0.5px;text-transform:uppercase;color:#7A5600;margin-bottom:5px;">🏆 Prémios Individuais da Época</div>' +
+              '<div style="display:flex;flex-wrap:wrap;gap:5px;">' +
+                (awardsTexts.length
+                  ? awardsTexts.map(function (txt) {
+                      return '<span class="pill" style="background:#FFD24A;color:#2B1E00;border:1px solid #7A5600;font-weight:800;">' + txt + '</span>';
+                    }).join('')
+                  : '<span class="pill" style="background:#FFD24A;color:#2B1E00;border:1px solid #7A5600;font-weight:800;">🏅 Prémio da Época</span>') +
+              '</div>' +
+            '</div>';
+        }
+
         modalEl.innerHTML =
           '<div class="modal-banner">' + headline + '</div>' +
+          awardsBannerHtml +
           '<p style="font-size:12px;margin:0 0 10px;">Terminaste em <strong>' + info.rank + '.º lugar</strong> com ' +
             state.player.seasonStats.points + ' PTS e ' + state.player.seasonStats.assists + ' AST. Escolhe uma proposta para <strong>Negociar Contrato</strong>:</p>' +
           '<div style="display:flex;flex-direction:column;gap:8px;">' +
@@ -219,8 +326,95 @@
       var isMuted = NSB.core.audio && NSB.core.audio.isMuted();
 
       var registeredModules = NSB.core.getRegisteredModules ? NSB.core.getRegisteredModules() : [];
+      var namePacks = NSB.data && NSB.data.namePacks;
+
+      function refreshRoute() {
+        if (NSB.ui.router.render) {
+          NSB.ui.router.render();
+        } else {
+          NSB.ui.router.go(NSB.ui.router.getRoute ? NSB.ui.router.getRoute() : 'onboarding');
+        }
+      }
 
       NSB.ui.router.showModal(function (modalEl, close) {
+        var namePacksHtml = '';
+        if (namePacks) {
+          var packs = namePacks.listPacks();
+          var activePackId = namePacks.getActivePackId(state);
+          var activePack = null;
+          for (var pIdx = 0; pIdx < packs.length; pIdx++) {
+            if (packs[pIdx].id === activePackId) {
+              activePack = packs[pIdx];
+              break;
+            }
+          }
+          var activeSummary = '';
+          if (activePack) {
+            if (activePack.counts && activePack.counts.clubs > 0) {
+              activeSummary = activePack.counts.clubs + ' clubes · ' +
+                activePack.counts.divisions + ' divisões · ' +
+                activePack.counts.competitions + ' competições';
+            } else {
+              activeSummary = activePack.description || '';
+            }
+          }
+          var hasCustomPack = packs.some(function (p) { return p.id === 'custom'; });
+
+          namePacksHtml =
+            '<div class="divider"></div>' +
+            '<div style="font-family:var(--font-display);font-weight:900;font-size:13px;text-transform:uppercase;color:var(--text-muted);margin-bottom:6px;">Pacotes de Nomes (Europa + FIBA)</div>' +
+            '<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:6px;">' +
+              packs.map(function (pack) {
+                var isActive = pack.id === activePackId;
+                return (
+                  '<button class="btn ' + (isActive ? 'btn-green' : 'btn-secondary') + ' btn-block btn-sm" data-select-namepack="' + pack.id + '">' +
+                    '🏷️ ' + pack.label + (isActive ? ': ATIVO ✓' : '') +
+                  '</button>'
+                );
+              }).join('') +
+            '</div>' +
+            (activeSummary
+              ? '<div style="font-size:11px;color:var(--text-muted);margin-bottom:8px;">' + activeSummary + '</div>'
+              : '') +
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">' +
+              '<button class="btn btn-dark btn-block btn-sm" id="set-export-namepack">📤 Modelo (.json)</button>' +
+              '<button class="btn btn-cyan btn-block btn-sm" id="set-import-namepack">📥 Importar Pack</button>' +
+            '</div>' +
+            '<input type="file" id="set-import-namepack-file" accept=".json,application/json" style="display:none;" />' +
+            (hasCustomPack
+              ? '<button class="btn btn-secondary btn-block btn-sm" id="set-clear-namepack">🗑️ Remover Pack Personalizado</button>'
+              : '');
+        }
+
+        var quickSimHtml = '';
+        var hasWorldRules = Boolean(state && (
+          (NSB.core.isWorldSave && NSB.core.isWorldSave(state)) ||
+          (state.settings && state.settings.scheduleRules)
+        ));
+        if (hasWorldRules) {
+          var scheduleRules = (NSB.core.getScheduleRules ? NSB.core.getScheduleRules(state) : null) ||
+            (state.settings && state.settings.scheduleRules) || {};
+          var quickSimPolicy = scheduleRules.quickSimPolicy || 'regular_only';
+          var quickSimOptions = [
+            { id: 'regular_only', label: '🔒 Playoffs/Finais Só Jogáveis (Padrão)' },
+            { id: 'all', label: '⏩ Permitir em Todos os Jogos (com aviso)' },
+            { id: 'off', label: '⛔ Desativar Simulação' }
+          ];
+          quickSimHtml =
+            '<div class="divider"></div>' +
+            '<div style="font-family:var(--font-display);font-weight:900;font-size:13px;text-transform:uppercase;color:var(--text-muted);margin-bottom:6px;">Simulação Rápida (Quick-Sim)</div>' +
+            '<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px;">' +
+              quickSimOptions.map(function (opt) {
+                var active = quickSimPolicy === opt.id;
+                return (
+                  '<button class="btn ' + (active ? 'btn-green' : 'btn-secondary') + ' btn-block btn-sm" data-quicksim-policy="' + opt.id + '">' +
+                    opt.label + (active ? ': ATIVO ✓' : '') +
+                  '</button>'
+                );
+              }).join('') +
+            '</div>';
+        }
+
         var modulesHtml = '';
         if (state && registeredModules.length) {
           modulesHtml =
@@ -256,6 +450,8 @@
               '<button class="btn btn-cyan btn-block btn-sm" id="set-import-save">📥 Importar Save (.json)</button>' +
             '</div>' +
             '<input type="file" id="set-import-file" accept=".json,application/json" style="display:none;" />' +
+            namePacksHtml +
+            quickSimHtml +
             (state
               ? '<button class="btn btn-primary btn-block" id="set-go-home">🏠 Voltar ao Início (Debug)</button>' +
                 '<button class="btn btn-gold btn-block" id="set-add-cash">💰 +€500 (Modo Teste)</button>' +
@@ -334,6 +530,118 @@
               }
             };
             reader.readAsText(file);
+          });
+        }
+
+        modalEl.querySelectorAll('[data-select-namepack]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var packId = btn.getAttribute('data-select-namepack');
+            if (state) {
+              NSB.core.store.update(function (st) {
+                NSB.data.namePacks.setActivePackId(packId, st);
+              });
+            } else {
+              NSB.data.namePacks.setActivePackId(packId);
+              refreshRoute();
+            }
+            if (NSB.core.audio) NSB.core.audio.click();
+            NSB.ui.router.toast('🏷️ Pacote de nomes alterado!');
+            NSB.ui.modals.event.openSettings();
+          });
+        });
+
+        modalEl.querySelectorAll('[data-quicksim-policy]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var policy = btn.getAttribute('data-quicksim-policy');
+            if (policy !== 'regular_only' && policy !== 'all' && policy !== 'off') return;
+            NSB.core.store.update(function (st) {
+              if (!st.settings) st.settings = {};
+              if (!st.settings.scheduleRules) st.settings.scheduleRules = {};
+              st.settings.scheduleRules.quickSimPolicy = policy;
+            });
+            if (NSB.core.audio) NSB.core.audio.click();
+            NSB.ui.router.toast('⏩ Política de Simulação Rápida atualizada!');
+            NSB.ui.modals.event.openSettings();
+          });
+        });
+
+        var namePackExportBtn = modalEl.querySelector('#set-export-namepack');
+        if (namePackExportBtn) {
+          namePackExportBtn.addEventListener('click', function () {
+            try {
+              var template = NSB.data.namePacks.exportTemplatePack();
+              var blob = new Blob([JSON.stringify(template, null, 2)], { type: 'application/json' });
+              var url = URL.createObjectURL(blob);
+              var a = document.createElement('a');
+              a.href = url;
+              a.download = 'nsb-namepack-template.json';
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+              setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+              if (NSB.core.audio) NSB.core.audio.click();
+              NSB.ui.router.toast('📤 Modelo de pacote exportado (.json)!', 'success');
+            } catch (err) {
+              console.error('Export namepack failed:', err);
+              NSB.ui.router.toast('Erro ao exportar modelo de pacote.', 'danger');
+            }
+          });
+        }
+
+        var namePackImportBtn = modalEl.querySelector('#set-import-namepack');
+        var namePackImportFile = modalEl.querySelector('#set-import-namepack-file');
+        if (namePackImportBtn && namePackImportFile) {
+          namePackImportBtn.addEventListener('click', function () {
+            if (NSB.core.audio) NSB.core.audio.click();
+            namePackImportFile.value = '';
+            namePackImportFile.click();
+          });
+          namePackImportFile.addEventListener('change', function (e) {
+            var file = e.target.files && e.target.files[0];
+            if (!file) return;
+            var reader = new FileReader();
+            reader.onload = function (ev) {
+              try {
+                var text = String(ev.target.result || '');
+                var res;
+                if (state) {
+                  NSB.core.store.update(function (st) {
+                    res = NSB.data.namePacks.importCustomPack(text, st);
+                  });
+                } else {
+                  res = NSB.data.namePacks.importCustomPack(text);
+                }
+                if (res && res.ok === true) {
+                  if (!state) refreshRoute();
+                  if (NSB.core.audio) NSB.core.audio.levelUp();
+                  NSB.ui.router.toast('📥 Pacote personalizado importado (' + res.summary.clubs + ' clubes)!', 'success');
+                  NSB.ui.modals.event.openSettings();
+                } else {
+                  NSB.ui.router.toast((res && res.error) || 'Pacote JSON inválido.', 'danger');
+                }
+              } catch (err) {
+                console.error('Import namepack failed:', err);
+                NSB.ui.router.toast('Pacote JSON inválido.', 'danger');
+              }
+            };
+            reader.readAsText(file);
+          });
+        }
+
+        var clearNamePackBtn = modalEl.querySelector('#set-clear-namepack');
+        if (clearNamePackBtn) {
+          clearNamePackBtn.addEventListener('click', function () {
+            if (state) {
+              NSB.core.store.update(function (st) {
+                NSB.data.namePacks.clearCustomPack(st);
+              });
+            } else {
+              NSB.data.namePacks.clearCustomPack();
+              refreshRoute();
+            }
+            if (NSB.core.audio) NSB.core.audio.click();
+            NSB.ui.router.toast('Pacote personalizado removido.');
+            NSB.ui.modals.event.openSettings();
           });
         }
 

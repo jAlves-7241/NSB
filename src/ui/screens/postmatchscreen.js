@@ -7,6 +7,53 @@
     return '<span class="pill ' + cls + '">' + sign + val + (suffix || '') + '</span>';
   }
 
+  function escHtml(value) {
+    if (value === undefined || value === null) return '';
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function isStage24Competition(compId) {
+    return compId === 'euroleague' || compId === 'eurocup' || compId === 'fiba_bcl' || compId === 'fiba_europe_cup' ||
+      compId === 'fiba_windows' || compId === 'fiba_eurobasket' || compId === 'fiba_world_cup' || compId === 'fiba_olympics';
+  }
+
+  function isStage24EuroCompetition(compId) {
+    return compId === 'euroleague' || compId === 'eurocup' || compId === 'fiba_bcl' || compId === 'fiba_europe_cup';
+  }
+
+  function getCompInfo(compId) {
+    if (compId === undefined || compId === null || compId === '') return {};
+    if (NSB.data && typeof NSB.data.getCompetition === 'function') {
+      try {
+        var raw = NSB.data.getCompetition(compId);
+        if (raw && typeof raw === 'object') return raw;
+        if (typeof raw === 'string' && raw !== '') return { name: raw };
+      } catch (e) {
+        return {};
+      }
+    }
+    return {};
+  }
+
+  function getCompPrefix(compId, fallbackMap) {
+    if (isStage24Competition(compId)) {
+      var info = getCompInfo(compId);
+      var name = info.name !== undefined && info.name !== null && String(info.name) !== ''
+        ? String(info.name)
+        : (info.fullName !== undefined && info.fullName !== null && String(info.fullName) !== ''
+          ? String(info.fullName)
+          : (info.title !== undefined && info.title !== null && String(info.title) !== '' ? String(info.title) : ''));
+      if (name) return name.toUpperCase() + ' · ';
+    }
+    if (fallbackMap && fallbackMap[compId]) return fallbackMap[compId];
+    return 'LIGA · ';
+  }
+
   NSB.ui.screens.postMatch = {
     render: function (container, state) {
       var s = state.lastMatchSummary;
@@ -17,7 +64,22 @@
 
       var home = NSB.data.getTeamById(s.fixture.homeId);
       var away = NSB.data.getTeamById(s.fixture.awayId);
-      var compPrefix = s.competition === 'cup' ? 'TAÇA · ' : (s.competition === 'intl' ? 'SELEÇÃO · ' : 'LIGA · ');
+      var compId = s.competition || (s.fixture && s.fixture.competition) || 'league';
+      var compPrefixMap = {
+        playoffs: 'PLAYOFFS · ',
+        supercup: 'SUPERTAÇA · ',
+        cup: 'TAÇA · ',
+        intl: 'SELEÇÃO · ',
+        euroleague: 'EUROLEAGUE · ',
+        eurocup: 'EUROCUP · ',
+        fiba_bcl: 'FIBA BCL · ',
+        fiba_europe_cup: 'FIBA EC · ',
+        fiba_windows: 'FIBA · QUALIFICAÇÃO · ',
+        fiba_eurobasket: 'EUROBASKET · ',
+        fiba_world_cup: 'MUNDIAL FIBA · ',
+        fiba_olympics: 'JOGOS OLÍMPICOS · '
+      };
+      var compPrefix = getCompPrefix(compId, compPrefixMap);
       var otTag = s.wentToOvertime ? ' (OT)' : '';
       var kickerText = compPrefix + (s.won ? 'VITÓRIA FINAL' : 'DERROTA FINAL') + otTag;
 
@@ -57,6 +119,38 @@
       }
 
       var badgesHtml = '';
+      if (s.isQuickSim === true) badgesHtml += '<span class="pill pill-dark">⏩ SIMULADO · 0.6× XP</span> ';
+      if (s.competition === 'playoffs' && s.fixture && s.fixture.stageName !== undefined && s.fixture.stageName !== null && String(s.fixture.stageName).trim() !== '') {
+        var poBadge = '🏆 ' + String(s.fixture.stageName);
+        if (Number(s.fixture.bestOf) > 1) {
+          var poGameNum = Number(s.fixture.gameNum);
+          if (!isFinite(poGameNum) || poGameNum < 1) poGameNum = 1;
+          poBadge += ' · J' + Math.floor(poGameNum);
+        }
+        badgesHtml += '<span class="pill pill-gold">' + escHtml(poBadge) + '</span> ';
+      }
+      if (isStage24Competition(compId) && s.fixture) {
+        var s24Stage = s.fixture.stageName !== undefined && s.fixture.stageName !== null && String(s.fixture.stageName).trim() !== ''
+          ? String(s.fixture.stageName).trim()
+          : (s.fixture.stage !== undefined && s.fixture.stage !== null && String(s.fixture.stage).trim() !== ''
+            ? String(s.fixture.stage).trim()
+            : '');
+        if (s24Stage) {
+          var s24Badge = '🏆 ' + s24Stage;
+          if (Number(s.fixture.bestOf) > 1) {
+            var s24GameNum = Number(s.fixture.gameNum);
+            if (!isFinite(s24GameNum) || s24GameNum < 1) s24GameNum = 1;
+            s24Badge += ' · J' + Math.floor(s24GameNum);
+          }
+          badgesHtml += '<span class="pill ' + (isStage24EuroCompetition(compId) ? 'pill-gold' : 'pill-cyan') + '">' +
+            escHtml(s24Badge) + '</span> ';
+        }
+        if (s.fixture.isElimination) {
+          badgesHtml += '<span class="pill pill-red">🔥 JOGO DE ELIMINAÇÃO</span> ';
+        } else if (s.fixture.isFinal) {
+          badgesHtml += '<span class="pill pill-gold">🏆 FINAL</span> ';
+        }
+      }
       if (s.didNotPlay) badgesHtml += '<span class="pill pill-red">DNP · NÃO UTILIZADO</span> ';
       if (s.fouledOut) badgesHtml += '<span class="pill pill-red">EXCLUÍDO (5 FALTAS)</span> ';
       if (s.tripleDouble) badgesHtml += '<span class="pill pill-gold">👑 TRIPLO-DUPLO</span> ';
@@ -68,7 +162,7 @@
         '<div class="post-hero ' + (s.won ? 'win' : 'loss') + '">' +
           '<div class="post-hero-top">' +
             '<div>' +
-              '<div class="post-hero-kicker">' + kickerText + '</div>' +
+              '<div class="post-hero-kicker">' + escHtml(kickerText) + '</div>' +
               '<div class="post-hero-score">' + home.short + ' ' + s.homeScore + ' — ' + s.awayScore + ' ' + away.short + '</div>' +
             '</div>' +
             '<div class="post-rating-box">' +

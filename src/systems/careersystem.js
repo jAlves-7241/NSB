@@ -310,6 +310,7 @@
 
     applyPostMatchCareer: function (state, result) {
       var p = state.player;
+      var preservedFibaClause = p.contract && p.contract.fibaReleaseClause;
       var div = NSB.data.getDivision(p.divisionId);
       var comp = result.competition || 'league';
       var won = result.won;
@@ -317,11 +318,27 @@
       var rating = didNotPlay ? 6.0 : result.rating;
       var mvp = !didNotPlay && won && (rating >= 8.2 || result.tripleDouble || (result.doubleDouble && rating >= 7.7));
 
-      // Wages, Contract Bonuses (now rewards Assists too for PGs!), Cup/Intl Bonuses & Staff Fees
-      var baseWage = comp === 'intl' ? Math.round(p.wage * 1.35) : p.wage;
+      // Wages, Contract Bonuses (now rewards Assists too for PGs!), Cup/Intl/Euro Bonuses & Staff Fees
+      var isSummerFiba = comp === 'fiba_eurobasket' || comp === 'fiba_world_cup' || comp === 'fiba_olympics';
+      var isIntlComp = comp === 'intl' || comp === 'fiba_windows' || isSummerFiba;
+      var baseWage = isIntlComp ? Math.round(p.wage * 1.35) : p.wage;
       var winBonus = won ? ((p.contract && p.contract.winBonus) || div.winBonus) : 0;
-      if (comp === 'cup' && won) winBonus += (result.fixture.stageIndex === 2 ? 250 : 65);
-      if (comp === 'intl' && won) winBonus += 120;
+      var isWorldState = NSB.core && typeof NSB.core.isWorldSave === 'function' && NSB.core.isWorldSave(state);
+      if (comp === 'cup' && won) {
+        var cupIsFinal = Boolean(result.fixture && (result.fixture.isFinal ||
+          (result.fixture.stageIndex === 2 && !isWorldState)));
+        winBonus += (cupIsFinal ? 250 : 65);
+      }
+      if (isIntlComp && won) winBonus += 120;
+      if (comp === 'euroleague' && won) {
+        var euroFinalWin = Boolean(result.fixture && (result.fixture.isFinal ||
+          result.fixture.stageKey === 'final' || result.fixture.stageName === 'Final'));
+        winBonus += (euroFinalWin ? 350 : 180);
+      }
+      if ((comp === 'eurocup' || comp === 'fiba_bcl') && won) winBonus += 110;
+      if (comp === 'fiba_europe_cup' && won) winBonus += 70;
+      if (comp === 'supercup' && won) winBonus += 150;
+      if (comp === 'playoffs' && won) winBonus += (result.fixture && result.fixture.isFinal ? 120 : 50);
 
       var perUnitBonus = (p.contract && p.contract.pointBonus) || 0;
       var pointBonusPay = perUnitBonus * (result.stats.points + Math.round(result.stats.assists * 1.25));
@@ -362,11 +379,27 @@
         coachDelta = Math.round((rating - 6.0) * 3) + (won ? 2 : -1) + (result.loadManagement ? 3 : 0) + (result.fouledOut ? -3 : 0);
         teamDelta = Math.round((rating - 6.0) * 2) + Math.min(8, Math.round(result.stats.assists * 1.4)) + (won ? 2 : -2) + pmBonus;
         if (result.posture === 'star' && rating < 5.4) teamDelta -= 3; // Hero-ball penalty!
+        var fansCompBonus = 0;
+        if (isIntlComp) {
+          fansCompBonus = isSummerFiba ? 12 : 8;
+        } else if (comp === 'euroleague' && won) {
+          fansCompBonus = 7;
+        } else if ((comp === 'eurocup' || comp === 'fiba_bcl') && won) {
+          fansCompBonus = 5;
+        } else if (comp === 'fiba_europe_cup' && won) {
+          fansCompBonus = 4;
+        } else if (comp === 'cup' && won) {
+          fansCompBonus = 5;
+        } else if (comp === 'supercup' && won) {
+          fansCompBonus = 6;
+        } else if (comp === 'playoffs' && won) {
+          fansCompBonus = (result.fixture && result.fixture.isFinal) ? 10 : 6;
+        }
         fansDelta = Math.round((rating - 6.1) * 3) +
           (mvp ? 6 : 0) +
           (result.tripleDouble ? 8 : (result.doubleDouble ? 4 : 0)) +
           (result.stats.points >= 18 || result.stats.assists >= 8 ? 3 : 0) +
-          (comp === 'intl' ? 8 : (comp === 'cup' && won ? 5 : 0));
+          fansCompBonus;
       }
       var personalDelta = p.partner && p.partner.active ? -3 : -2;
 
@@ -436,7 +469,7 @@
 
       // Career & Season Stats update (DNP doesn't dilute per-game averages!)
       if (!didNotPlay) {
-        var sTargets = comp === 'intl' ? [p.careerStats] : [p.careerStats, p.seasonStats];
+        var sTargets = isIntlComp ? [p.careerStats] : [p.careerStats, p.seasonStats];
         sTargets.forEach(function (st) {
           st.games += 1;
           st.minutes = (st.minutes || 0) + minsPlayed;
@@ -450,7 +483,7 @@
         p.careerStats.made3 += result.stats.made3 || 0;
         if (result.doubleDouble) p.careerStats.doubleDoubles = (p.careerStats.doubleDoubles || 0) + 1;
         if (result.tripleDouble) p.careerStats.tripleDoubles = (p.careerStats.tripleDoubles || 0) + 1;
-        if (comp === 'intl') {
+        if (isIntlComp) {
           p.careerStats.intlCaps += 1;
           p.careerStats.intlPoints += result.stats.points;
         }
@@ -475,6 +508,20 @@
       }
 
       // Skill XP from match performance (minimal XP on DNP)
+      var isQuickSim = Boolean(result.isQuickSim);
+      var xpMultiplier = 1;
+      var worldXpScale = 1;
+      var decayThreshold = 6;
+      if (isWorldState) {
+        var scheduleRules = (NSB.core && typeof NSB.core.getScheduleRules === 'function')
+          ? NSB.core.getScheduleRules(state)
+          : null;
+        worldXpScale = (scheduleRules && scheduleRules.domesticLegs >= 2) ? 0.34 : 0.52;
+        xpMultiplier *= worldXpScale;
+        decayThreshold = (scheduleRules && scheduleRules.domesticLegs >= 2) ? 10 : 7;
+      }
+      if (isQuickSim) xpMultiplier *= 0.60;
+
       var skillGains = [];
       var xpMap = didNotPlay
         ? { speed: 4 }
@@ -487,19 +534,32 @@
           speed: Math.max(6, Math.round(minsPlayed * 0.42 + (result.stats.drives + result.stats.steals) * 8))
         };
       Object.keys(xpMap).forEach(function (k) {
+        var xp = xpMap[k];
+        if (isWorldState) {
+          xp = xp * worldXpScale;
+          if (p.skills && p.skills[k] >= 78) xp = Math.round(xp * 0.80);
+        }
+        if (isQuickSim) {
+          xp = Math.floor(xp * 0.60);
+          if (xpMap[k] > 0 && xp < 1) xp = 1;
+        }
         if (xpMap[k] > 10 && p.skillLastUsed) {
           p.skillLastUsed[k] = p.careerStats.games;
         }
-        var ups = NSB.systems.training.addSkillXp(state, k, xpMap[k]);
+        var ups = NSB.systems.training.addSkillXp(state, k, xp);
         if (ups > 0) skillGains.push({ key: k, delta: ups });
       });
 
-      // Classic NSS Skill Decay check
-      NSB.systems.training.applySkillDecayCheck(state);
+      // Classic NSS Skill Decay check (World v3 uses scaled threshold)
+      if (isWorldState) {
+        NSB.systems.training.applySkillDecayCheck(state, decayThreshold);
+      } else {
+        NSB.systems.training.applySkillDecayCheck(state);
+      }
 
       // Record Competition Result
       var roundLog;
-      if (comp === 'cup' || comp === 'intl') {
+      if (comp !== 'league') {
         roundLog = NSB.systems.league.recordSpecialMatchResult(
           state, result.fixture, result.homeScore, result.awayScore, won
         );
@@ -527,7 +587,17 @@
 
       // Headline News
       var opp = NSB.data.getTeamById(result.fixture.opponentId);
-      var compTag = comp === 'cup' ? ' (Taça)' : (comp === 'intl' ? ' (Seleção)' : '');
+      var compTag = comp === 'cup' ? ' (Taça)' :
+        (comp === 'intl' || comp === 'fiba_windows' ? ' (Seleção)' :
+          (comp === 'euroleague' ? ' (EuroLeague)' :
+            (comp === 'eurocup' ? ' (EuroCup)' :
+              (comp === 'fiba_bcl' ? ' (FIBA BCL)' :
+                (comp === 'fiba_europe_cup' ? ' (FIBA EC)' :
+                  (comp === 'fiba_eurobasket' ? ' (EuroBasket)' :
+                    (comp === 'fiba_world_cup' ? ' (Mundial)' :
+                      (comp === 'fiba_olympics' ? ' (Jogos Olímpicos)' :
+                        (comp === 'playoffs' ? ' (Playoffs)' :
+                          (comp === 'supercup' ? ' (Supertaça)' : ''))))))))));
       if (didNotPlay) {
         NSB.core.addNews(
           state,
@@ -560,6 +630,8 @@
         );
       }
 
+      if (preservedFibaClause && p.contract) p.contract.fibaReleaseClause = preservedFibaClause;
+
       var summary = {
         fixture: result.fixture,
         competition: comp,
@@ -576,6 +648,8 @@
         oppScore: result.oppScore,
         won: won,
         mvp: mvp,
+        isQuickSim: isQuickSim,
+        xpMultiplier: xpMultiplier,
         rating: rating,
         stats: result.stats,
         finance: {

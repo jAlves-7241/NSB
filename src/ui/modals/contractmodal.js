@@ -9,6 +9,31 @@
       var div = NSB.data.getDivision(offer.divisionId);
       var agent = NSB.core.getActiveAgent(state);
 
+      var isEuroLeagueClub = offer.fibaReleaseClause === 'club_priority';
+      if (!isEuroLeagueClub && state.world && state.world.euroQualifiers && state.world.euroQualifiers.euroleague) {
+        var euroQualifiers = state.world.euroQualifiers.euroleague;
+        var targetTeamId = String(offer.teamId);
+        var qualifierMatchesTeam = function (entry) {
+          if (entry === null || typeof entry === 'undefined') return false;
+          if (typeof entry === 'string' || typeof entry === 'number') return String(entry) === targetTeamId;
+          if (typeof entry === 'object') {
+            var id = entry.teamId !== undefined ? entry.teamId :
+              (entry.clubId !== undefined ? entry.clubId : entry.id);
+            if (id !== undefined && id !== null && String(id) === targetTeamId) return true;
+            var keys = Object.keys(entry);
+            for (var i = 0; i < keys.length; i++) {
+              var k = keys[i];
+              if (k === 'teamId' || k === 'clubId' || k === 'id' || k === 'name' || k === 'divisionId') continue;
+              if (entry[k] === true && String(k) === targetTeamId) return true;
+              if (entry[k] && typeof entry[k] === 'object' && qualifierMatchesTeam(entry[k])) return true;
+            }
+          }
+          return false;
+        };
+        if (qualifierMatchesTeam(euroQualifiers)) isEuroLeagueClub = true;
+      }
+      var clubProposedClause = offer.fibaReleaseClause || (isEuroLeagueClub ? 'club_priority' : 'free');
+
       var maxPatience = 3 + (agent ? agent.negotiationPatience : 0);
       var patience = maxPatience;
 
@@ -21,7 +46,8 @@
         wage: offer.wage,
         winBonus: offer.winBonus || div.winBonus,
         pointBonus: offer.pointBonus || 1,
-        seasons: offer.seasons || 1
+        seasons: offer.seasons || 1,
+        fibaReleaseClause: offer.fibaReleaseClause || (isEuroLeagueClub ? 'club_priority' : 'free')
       };
 
       var statusMsg = 'O Presidente do ' + team.name + ' apresentou esta proposta inicial. Podes aceitar já ou negociar melhores condições!';
@@ -88,6 +114,16 @@
                     '<button class="btn btn-dark btn-sm" data-adj="seasons:1">+</button>' +
                   '</div>' +
                 '</div>' +
+                (isEuroLeagueClub
+                  ? '<div class="neg-row">' +
+                      '<span>🌍 Cláusula Seleção (FIBA)</span>' +
+                      '<div class="neg-ctrl">' +
+                        '<button class="btn btn-dark btn-sm" data-adj="fibaReleaseClause:toggle">' +
+                          (proposal.fibaReleaseClause === 'club_priority' ? 'Prioridade Clube' : 'Livre (Seleção)') +
+                        '</button>' +
+                      '</div>' +
+                    '</div>'
+                  : '') +
                 (agent ? '<div style="font-size:10px;color:var(--green-dark);font-weight:700;margin:6px 0;">💼 Agente ' + agent.name + ' ativo (+' + agent.negotiationPatience + ' Paciência)!</div>' : '') +
                 '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;">' +
                   '<button class="btn btn-primary" id="neg-propose">🗣️ PROPOR</button>' +
@@ -106,6 +142,9 @@
               if (key === 'winBonus') proposal.winBonus = Math.max(0, proposal.winBonus + delta);
               if (key === 'pointBonus') proposal.pointBonus = Math.max(0, proposal.pointBonus + delta);
               if (key === 'seasons') proposal.seasons = NSB.core.clamp(proposal.seasons + delta, 1, 3);
+              if (key === 'fibaReleaseClause') {
+                proposal.fibaReleaseClause = proposal.fibaReleaseClause === 'club_priority' ? 'free' : 'club_priority';
+              }
               if (NSB.core.audio) NSB.core.audio.click();
               render();
             });
@@ -118,6 +157,14 @@
               var winExcess = Math.max(0, proposal.winBonus - maxWinBonus);
               var ptExcess = Math.max(0, proposal.pointBonus - maxPointBonus);
               var greedScore = wageExcess / 12 + winExcess / 15 + ptExcess * 1.1;
+              if (clubProposedClause === 'club_priority' && proposal.fibaReleaseClause === 'free') {
+                var clauseCost = 1.2;
+                var wageConcession = Math.max(0, offer.wage - proposal.wage);
+                var winConcession = Math.max(0, (offer.winBonus || div.winBonus) - proposal.winBonus);
+                var ptConcession = Math.max(0, (offer.pointBonus || 1) - proposal.pointBonus);
+                clauseCost -= wageConcession / 12 + winConcession / 15 + ptConcession * 1.1;
+                greedScore += Math.max(0, clauseCost);
+              }
 
               if (greedScore <= 0.15) {
                 finished = true;
@@ -163,7 +210,8 @@
                 wage: proposal.wage,
                 winBonus: proposal.winBonus,
                 pointBonus: proposal.pointBonus,
-                seasons: proposal.seasons
+                seasons: proposal.seasons,
+                fibaReleaseClause: proposal.fibaReleaseClause
               };
               close();
               if (onAccepted) onAccepted(finalDeal);
