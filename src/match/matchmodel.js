@@ -16,9 +16,9 @@
     maxOvertimes: 2,
 
     ratingRef: 65,
-    ratingDiffSlope: 0.0044,
-    ratingAbsSlope: 0.0011,
-    homeAdvantage: 0.009,
+    ratingDiffSlope: 0.0030,
+    ratingAbsSlope: 0.0008,
+    homeAdvantage: 0.0069,
 
     // FIBA fouls, free throws & bonus
     teamFoulBonusLimit: 4,        // 5th+ non-shooting defensive foul in a quarter = 2 bonus FTs
@@ -30,8 +30,8 @@
     foulOn3Rate: 0.025,           // shooting foul probability on 3PT attempts
     andOne2Share: 0.22,           // given a 2PT shooting foul, chance the shot still drops (and-one + 1 FT)
     andOne3Share: 0.12,           // given a 3PT shooting foul, chance the shot still drops (4-pt play + 1 FT)
-    base2PtMakeProb: 0.525,       // at ratingRef
-    base3PtMakeProb: 0.355,       // at ratingRef
+    base2PtMakeProb: 0.532,       // at ratingRef
+    base3PtMakeProb: 0.358,       // at ratingRef
     orebRate: 0.20,               // offensive rebound on a missed clean FG (second-chance shot, same possession)
     orebPutbackMakeProb: 0.54,    // 2PT putback/reset make probability after OREB (scaled by edge)
     ftBaseProb: 0.745,
@@ -108,12 +108,12 @@
       missMax: 1.32,
 
       // Effective background usage share
-      usageRoleWeight: 0.76,
+      usageRoleWeight: 0.73,
       usageSkillWeight: 0.06,
       ovrShareSlope: 0.0032,
       ovrShareMin: -0.05,
-      ovrShareMax: 0.075,
-      starUsageMult: 1.22,
+      ovrShareMax: 0.045,
+      starUsageMult: 1.19,
       collectiveUsageMult: 0.84,
       benchUsageMult: 0.72,
       usageMin: 0.08,
@@ -148,7 +148,7 @@
       astChemDiv: 280,
       astMin: 0.02,
       astMax: 0.45,
-      assistBuffDelta: 0.010,
+      assistBuffDelta: 0.0045,
 
       // Free-throw trip attribution
       ftUsageMult: 1.05,
@@ -205,8 +205,8 @@
       // Defensive rebound attribution
       rebDefW: 0.70,
       rebSpeedW: 0.30,
-      // C rebounding nudged (0.250/0.15) so a ~28-min starter C lands ~6.7 REB/game
-      rebCBase: 0.250,
+      // C rebounding nudged (0.265/0.15) so a ~28-min starter C lands ~6.7-7.5 REB/game
+      rebCBase: 0.265,
       rebCSlope: 0.15,
       rebSfBase: 0.115,
       rebSfSlope: 0.095,
