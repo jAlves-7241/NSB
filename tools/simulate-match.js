@@ -78,7 +78,8 @@ const SCENARIOS = [
   { id: 'rookie-c', label: 'Rookie C', position: 'C', skillBoost: 0 },
   { id: 'starter-pg', label: 'Starter PG', position: 'PG', skillBoost: 3 },
   { id: 'starter-c', label: 'Starter C', position: 'C', skillBoost: 5 },
-  { id: 'star-pg', label: 'Star PG', position: 'PG', skillBoost: 38 }
+  { id: 'star-pg', label: 'Star PG', position: 'PG', skillBoost: 38 },
+  { id: 'bench-dnp', label: 'Bench / DNP (0 moments)', position: 'SF', skillBoost: -25, forceDnp: true }
 ];
 
 // ----------------------------------------------------------------------------
@@ -928,6 +929,20 @@ function createFullAccumulator(scenario) {
     tripleDoubles: 0,
     stuck: 0,
     guardExceeded: 0,
+    telemetry: {
+      bgPossMy: 0,
+      bgPossOpp: 0,
+      kmPossMy: 0,
+      kmPossOpp: 0,
+      chainPossMy: 0,
+      bgPtsMy: 0,
+      bgPtsOpp: 0,
+      ftTripsMy: 0,
+      ftTripsOpp: 0,
+      regulationPossMy: 0,
+      regulationPossOpp: 0
+    },
+    telemetryMatches: 0,
     invariants: {
       fgmGtFga: 0,
       fgmSumMismatch: 0,
@@ -1000,6 +1015,15 @@ function accumulateMatch(acc, session, final, track, loopInfo) {
   acc.timeouts += track.timeouts;
   acc.halfTimes += track.halfTimes;
 
+  // Real engine possession telemetry (Stage 1.3)
+  if (session.telemetry) {
+    const tel = session.telemetry;
+    Object.keys(acc.telemetry).forEach(function (k) {
+      if (typeof tel[k] === 'number') acc.telemetry[k] += tel[k];
+    });
+    acc.telemetryMatches += 1;
+  }
+
   const st = final.stats;
 
   if (!final.didNotPlay) {
@@ -1066,8 +1090,21 @@ function summarizeFull(acc) {
   });
 
   const totalMoments = acc.keyMoments + acc.chainMoments;
-  const effPossMy = acc.bgPossMy + acc.momentsMy;
-  const effPossOpp = acc.bgPossOpp + acc.momentsOpp;
+  const tel = acc.telemetry || {};
+  const hasTel = acc.telemetryMatches > 0;
+  const bgPossMy = hasTel ? tel.bgPossMy : acc.bgPossMy;
+  const bgPossOpp = hasTel ? tel.bgPossOpp : acc.bgPossOpp;
+  const kmPossMy = hasTel ? tel.kmPossMy : Math.max(0, acc.momentsMy - acc.chainMoments);
+  const kmPossOpp = hasTel ? tel.kmPossOpp : acc.momentsOpp;
+  const chainPossMy = hasTel ? tel.chainPossMy : acc.chainMoments;
+  const effPossMy = bgPossMy + kmPossMy + chainPossMy;
+  const effPossOpp = bgPossOpp + kmPossOpp;
+  const regulationPossMy = hasTel ? tel.regulationPossMy : effPossMy;
+  const regulationPossOpp = hasTel ? tel.regulationPossOpp : effPossOpp;
+  const bgPtsMy = hasTel ? tel.bgPtsMy : acc.bgPtsMy;
+  const bgPtsOpp = hasTel ? tel.bgPtsOpp : acc.bgPtsOpp;
+  const ftTripsMy = hasTel ? tel.ftTripsMy : acc.ftTripsMy;
+  const ftTripsOpp = hasTel ? tel.ftTripsOpp : acc.ftTripsOpp;
 
   return {
     scenario: acc.scenario,
@@ -1110,20 +1147,29 @@ function summarizeFull(acc) {
     timeoutsPerMatch: acc.timeouts / matches,
     halfTimesPerMatch: acc.halfTimes / matches,
     pacePerTeam: (effPossMy + effPossOpp) / 2 / matches,
+    regulationPacePerTeam: (regulationPossMy + regulationPossOpp) / 2 / matches,
+    regulationPaceMy: regulationPossMy / matches,
+    regulationPaceOpp: regulationPossOpp / matches,
     paceMy: effPossMy / matches,
     paceOpp: effPossOpp / matches,
-    bgPossPerTeam: (acc.bgPossMy + acc.bgPossOpp) / 2 / matches,
-    bgPossMy: acc.bgPossMy / matches,
-    bgPossOpp: acc.bgPossOpp / matches,
+    bgPossPerTeam: (bgPossMy + bgPossOpp) / 2 / matches,
+    bgPossMy: bgPossMy / matches,
+    bgPossOpp: bgPossOpp / matches,
+    kmPossMy: kmPossMy / matches,
+    kmPossOpp: kmPossOpp / matches,
+    chainPossMy: chainPossMy / matches,
+    regulationPossMy: regulationPossMy / matches,
+    regulationPossOpp: regulationPossOpp / matches,
     effPossMy: effPossMy / matches,
     effPossOpp: effPossOpp / matches,
     momentsMyPerMatch: acc.momentsMy / matches,
     momentsOppPerMatch: acc.momentsOpp / matches,
-    backgroundPpp: (acc.bgPossMy + acc.bgPossOpp) > 0
-      ? (acc.bgPtsMy + acc.bgPtsOpp) / (acc.bgPossMy + acc.bgPossOpp)
+    telemetrySource: hasTel ? 'session.telemetry' : 'harness-fallback',
+    backgroundPpp: (bgPossMy + bgPossOpp) > 0
+      ? (bgPtsMy + bgPtsOpp) / (bgPossMy + bgPossOpp)
       : 0,
-    backgroundFtTripRatePct: (acc.bgPossMy + acc.bgPossOpp) > 0
-      ? ((acc.ftTripsMy + acc.ftTripsOpp) / (acc.bgPossMy + acc.bgPossOpp)) * 100
+    backgroundFtTripRatePct: (bgPossMy + bgPossOpp) > 0
+      ? ((ftTripsMy + ftTripsOpp) / (bgPossMy + bgPossOpp)) * 100
       : 0,
     stats: {
       minutes: perGame('minutes'),
@@ -1171,6 +1217,12 @@ function runFullScenario(scenario, opts) {
     const state = buildCareerState(NSB, scenario);
     const fixture = buildBaselineFixture(NSB, state, m);
     const session = NSB.match.createMatchSession(state, fixture, matchOpts);
+    if (scenario.forceDnp) {
+      // Pure bench / DNP player: never enters the court and triggers 0 moments.
+      session.onCourt = false;
+      session.subbedOffForGood = true;
+      session.targetMinutes = 0;
+    }
 
     if (!acc.meta) {
       acc.meta = {
@@ -1194,6 +1246,39 @@ function runFullScenario(scenario, opts) {
   }
 
   return summarizeFull(acc);
+}
+
+function computePaceInvariance(full) {
+  const ids = ['bench-dnp', 'rookie-pg', 'starter-pg', 'star-pg'].filter(function (id) {
+    return Boolean(full.scenarios[id]);
+  });
+  const target = 74.0;
+  const rows = ids.map(function (id) {
+    const m = full.scenarios[id];
+    return {
+      scenario: id,
+      moments: m.totalMomentsPerMatch,
+      minutes: m.stats.minutes,
+      regulationPacePerTeam: m.regulationPacePerTeam,
+      totalEffectivePacePerTeam: m.pacePerTeam,
+      deltaFromTarget: m.regulationPacePerTeam - target
+    };
+  });
+  const paces = rows.map(function (r) { return r.regulationPacePerTeam; });
+  const spread = paces.length ? Math.max.apply(null, paces) - Math.min.apply(null, paces) : 0;
+  const maxAbsDelta = paces.length
+    ? Math.max.apply(null, paces.map(function (p) { return Math.abs(p - target); }))
+    : 0;
+  const effOk = rows.every(function (r) {
+    return between(r.totalEffectivePacePerTeam, 72, 76);
+  });
+  return {
+    targetRegulationPacePerTeam: target,
+    rows: rows,
+    spread: spread,
+    maxAbsDelta: maxAbsDelta,
+    pass: rows.length > 0 && spread <= 0.5 && maxAbsDelta <= 0.5 && effOk
+  };
 }
 
 // ----------------------------------------------------------------------------
@@ -1517,7 +1602,7 @@ function formatFullSection(full) {
   const h1 = '  ' + padRight('Scenario', 11) + padRight('Pos', 4) + padRight('OVR', 4) +
     padRight('Role', 13) + padRight('TgtMin', 7) + padRight('Min', 6) +
     padRight('DNP%', 6) + padRight('Team Mean', 17) + padRight('Total', 7) +
-    padRight('Pace/team', 10) + padRight('BG pace', 8) + padRight('HomeWin%', 9) +
+    padRight('RegPace', 8) + padRight('EffPace', 8) + padRight('BG pace', 8) + padRight('HomeWin%', 9) +
     padRight('OT%', 6) + padRight('Moments', 8) + padRight('Win%', 7);
   lines.push(h1);
   Object.keys(full.scenarios).forEach(function (id) {
@@ -1526,7 +1611,8 @@ function formatFullSection(full) {
       padRight(m.meta.roleId, 13) + padRight(fmt(m.avgTargetMinutes, 1), 7) +
       padRight(fmt(m.stats.minutes, 1), 6) + padRight(fmt(m.dnpPct, 1), 6) +
       padRight(fmt(m.myMean, 1) + ' / ' + fmt(m.oppMean, 1), 17) +
-      padRight(fmt(m.totalMean, 1), 7) + padRight(fmt(m.pacePerTeam, 1), 10) +
+      padRight(fmt(m.totalMean, 1), 7) + padRight(fmt(m.regulationPacePerTeam, 1), 8) +
+      padRight(fmt(m.pacePerTeam, 1), 8) +
       padRight(fmt(m.bgPossPerTeam, 1), 8) + padRight(fmt(m.homeWinPct, 1), 9) +
       padRight(fmt(m.otPct, 1), 6) + padRight(fmt(m.totalMomentsPerMatch, 2), 8) +
       padRight(fmt(m.winPct, 1), 7));
@@ -1567,9 +1653,13 @@ function formatFullSection(full) {
       (def.otQuarterTotals.length
         ? ' | OT ' + fmt(def.otQuarterTotals[0], 1) + ' (' + def.otQuarterGames + ' OT games)'
         : ''));
-    lines.push('    Possessions: background ' + fmt(def.bgPossPerTeam, 1) + '/team' +
-      ' (my ' + fmt(def.bgPossMy, 1) + ', opp ' + fmt(def.bgPossOpp, 1) + ') | ' +
-      'effective ' + fmt(def.pacePerTeam, 1) + '/team (my ' + fmt(def.paceMy, 1) + ', opp ' + fmt(def.paceOpp, 1) + ')');
+    lines.push('    Possessions (' + def.telemetrySource + '): background ' + fmt(def.bgPossPerTeam, 1) + '/team' +
+      ' (my ' + fmt(def.bgPossMy, 1) + ', opp ' + fmt(def.bgPossOpp, 1) + ')' +
+      ' | key moments my ' + fmt(def.kmPossMy, 2) + ' / opp ' + fmt(def.kmPossOpp, 2) +
+      ' | chain my ' + fmt(def.chainPossMy, 2));
+    lines.push('    Pace: regulation ' + fmt(def.regulationPacePerTeam, 1) + '/team' +
+      ' (my ' + fmt(def.regulationPaceMy, 1) + ', opp ' + fmt(def.regulationPaceOpp, 1) + ')' +
+      ' | total effective ' + fmt(def.pacePerTeam, 1) + '/team (my ' + fmt(def.paceMy, 1) + ', opp ' + fmt(def.paceOpp, 1) + ')');
     lines.push('    Background efficiency: ' + fmt(def.backgroundPpp, 3) + ' pts/poss | FT trip rate ' +
       fmt(def.backgroundFtTripRatePct, 1) + '%');
     lines.push('    Interactive moments: ' + fmt(def.keyMomentsPerMatch, 2) + ' key + ' +
@@ -1582,6 +1672,29 @@ function formatFullSection(full) {
       ' | FTM>FTA ' + def.invariants.ftmGtFta + ' | PTS identity!= ' + def.invariants.pointsIdentityMismatch +
       ' | PTS>team ' + def.invariants.pointsGtTeamScore);
     lines.push('    Unfinished ' + def.unfinished + ' | guard exceeded ' + def.guardExceeded);
+  }
+
+  // Bench / 0-Moment Pace Invariance Check
+  const inv = full.paceInvariance;
+  if (inv) {
+    lines.push('');
+    lines.push('  PACE INVARIANCE CHECK (Regulation possessions/team vs shared CONFIG target 74.0)');
+    lines.push('  ' + padRight('Scenario', 12) + padRight('Moments', 9) + padRight('Min', 7) +
+      padRight('Reg Pace/team', 15) + padRight('Eff Pace/team', 15) + padRight('Reg Delta', 11) +
+      padRight('Eff 72-76', 11) + 'Status');
+    inv.rows.forEach(function (r) {
+      const effOk = between(r.totalEffectivePacePerTeam, 72, 76);
+      const rowOk = Math.abs(r.deltaFromTarget) <= 0.5 && effOk;
+      lines.push('  ' + padRight(r.scenario, 12) + padRight(fmt(r.moments, 2), 9) +
+        padRight(fmt(r.minutes, 1), 7) + padRight(fmt(r.regulationPacePerTeam, 2), 15) +
+        padRight(fmt(r.totalEffectivePacePerTeam, 2), 15) +
+        padRight(fmtSigned(r.deltaFromTarget, 2), 11) +
+        padRight(effOk ? 'YES' : 'NO', 11) + (rowOk ? 'OK' : 'CHECK'));
+    });
+    lines.push('  Regulation pace spread (max-min): ' + fmt(inv.spread, 2) +
+      ' | Max |delta from 74.0|: ' + fmt(inv.maxAbsDelta, 2) +
+      ' | Result: ' + (inv.pass ? 'PASS' : 'FAIL') +
+      ' (tolerance <= 0.50 spread and <= 0.50 delta; effective pace within 72-76)');
   }
 
   // Summarize invariants across all scenarios
@@ -1674,7 +1787,8 @@ function formatReport(results, opts) {
   }
   lines.push('Notes:');
   lines.push('  - Synthetic moments are NOT a physics simulation; they model success by difficulty tier + skill profile.');
-  lines.push('  - "Effective pace" counts background possessions + resolved key/chain moments.');
+  lines.push('  - Regulation pace uses session.telemetry regulation possessions (Q1-Q4, excludes OT).');
+  lines.push('  - "Total effective pace" counts all background possessions + resolved key/chain moments (including OT).');
   lines.push('  - Use --json for machine-readable output; use --strict to exit 1 when any target fails.');
   lines.push('================================================================================');
   return lines.join('\n');
@@ -1722,6 +1836,7 @@ function main() {
       matchesPerScenario: opts.matches,
       scenarios: summaries
     };
+    results.full.paceInvariance = computePaceInvariance(results.full);
   }
 
   if (needAi) {

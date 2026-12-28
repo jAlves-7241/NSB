@@ -189,6 +189,25 @@
       timeoutOffered: false,
       pendingTimeoutPlay: null,
 
+      // Possession arrow, budget accumulator & per-tick queue (Stage 1.3)
+      nextPossessionIsMy: Math.random() < 0.5,
+      possAccumulator: 0,
+      pendingPossessions: [],
+      tickSummary: null,
+      telemetry: {
+        bgPossMy: 0,
+        bgPossOpp: 0,
+        kmPossMy: 0,
+        kmPossOpp: 0,
+        chainPossMy: 0,
+        bgPtsMy: 0,
+        bgPtsOpp: 0,
+        ftTripsMy: 0,
+        ftTripsOpp: 0,
+        regulationPossMy: 0,
+        regulationPossOpp: 0
+      },
+
       // Rotation & On-Court state
       targetMinutes: targetMinutes,
       rotationPlan: rotationPlan,
@@ -603,7 +622,99 @@
           }
         }
 
+        // Telemetry: every background possession is counted exactly once
+        if (isMyOffense) {
+          this.telemetry.bgPossMy += 1;
+          this.telemetry.bgPtsMy += scored;
+          if (isFT) this.telemetry.ftTripsMy += 1;
+          if (!this.isOvertime) this.telemetry.regulationPossMy += 1;
+        } else {
+          this.telemetry.bgPossOpp += 1;
+          this.telemetry.bgPtsOpp += scored;
+          if (isFT) this.telemetry.ftTripsOpp += 1;
+          if (!this.isOvertime) this.telemetry.regulationPossOpp += 1;
+        }
+
         return { scored: scored, isFT: isFT, note: note, event: ev };
+      },
+
+      /**
+       * Aligns one queue slot to a required side (flipping the arrow once so the
+       * next tick continues alternating without adding or removing a possession).
+       */
+      alignQueueSlot: function (queue, idx, side) {
+        if (!queue || idx < 0 || idx >= queue.length) return;
+        if (queue[idx] === side) return;
+        queue[idx] = side;
+        this.nextPossessionIsMy = !this.nextPossessionIsMy;
+      },
+
+      /**
+       * Simulates one slot from the current tick's possession queue, accumulating
+       * tickSummary totals and logging clutch play-by-play immediately.
+       */
+      simulateQueuedSlot: function (side) {
+        var isMy = side === 'my';
+        var allowHybrid = !this.clutchMode && !(this.tickSummary && this.tickSummary.hybridNote);
+        var res = this.simulateSinglePossession(isMy, allowHybrid);
+        if (this.tickSummary) {
+          if (isMy) this.tickSummary.myTotal += res.scored;
+          else this.tickSummary.oppTotal += res.scored;
+          if (res.note) this.tickSummary.hybridNote = res.note;
+        }
+        if (this.clutchMode) {
+          this.logClutchPossession(isMy, res);
+        }
+        return res;
+      },
+
+      /**
+       * Drains all pending possessions left in the current tick (after a key/chain
+       * moment). Uses the player's live onCourt state, so a foul-out immediately
+       * runs the remaining plays with the player off the court.
+       */
+      drainPendingPossessions: function () {
+        if (!this.pendingPossessions || this.pendingPossessions.length === 0) return 0;
+        var slots = this.pendingPossessions;
+        this.pendingPossessions = [];
+        var drained = 0;
+        for (var i = 0; i < slots.length; i++) {
+          this.simulateQueuedSlot(slots[i]);
+          drained += 1;
+        }
+        return drained;
+      },
+
+      logClutchPossession: function (isMy, res) {
+        if (res.scored > 0) {
+          var teamShort = isMy ? this.playerTeam.short : this.oppTeam.short;
+          this.addLog(
+            (isMy ? '🏀 ' : '⚠️ ') + teamShort + ' marca +' + res.scored + (res.isFT ? ' (Lances Livres)' : '') + ' em posse tensa! (' + this.homeScore + '-' + this.awayScore + ')',
+            isMy ? 'good' : 'bad'
+          );
+        } else {
+          this.addLog('Defesa sólida! Lançamento contestado falha no momento decisivo.');
+        }
+      },
+
+      logTickSummary: function () {
+        var ts = this.tickSummary;
+        if (!ts) return;
+        if (ts.hybridNote) {
+          this.addLog(ts.hybridNote, 'good');
+        } else if (this.runPoints >= 8 && (ts.myTotal > 0 || ts.oppTotal > 0)) {
+          var runShort = this.runTeam === 'my' ? this.playerTeam.short : this.oppTeam.short;
+          this.addLog('🔥 PARCIAL DE ' + this.runPoints + '-0 para ' + runShort + '!', this.runTeam === 'my' ? 'good' : 'bad');
+        } else if (ts.myTotal > 0 && ts.oppTotal > 0) {
+          this.addLog('Troca de cestos: ' + this.playerTeam.short + ' (+' + ts.myTotal + ') e ' + this.oppTeam.short + ' (+' + ts.oppTotal + ').');
+        } else if (ts.myTotal > 0) {
+          this.addLog(this.playerTeam.short + ' converte +' + ts.myTotal + ' pts em ataque organizado.');
+        } else if (ts.oppTotal > 0) {
+          this.addLog(this.oppTeam.short + ' marca +' + ts.oppTotal + ' pts.');
+        } else {
+          var ambient = NSB.data.AMBIENT_PLAYS[Math.floor(Math.random() * NSB.data.AMBIENT_PLAYS.length)];
+          this.addLog(ambient);
+        }
       },
 
       /**
@@ -690,6 +801,17 @@
       advanceStep: function () {
         if (this.finished || this.paused) return { event: 'none' };
 
+        // Defensive guard: if any queued possessions from a previous tick remain, drain them first.
+        if (this.pendingPossessions && this.pendingPossessions.length > 0) {
+          if (!this.tickSummary) {
+            this.tickSummary = { myTotal: 0, oppTotal: 0, hybridNote: null, isClutch: this.clutchMode };
+          }
+          this.drainPendingPossessions();
+          if (!this.clutchMode) this.logTickSummary();
+          this.tickSummary = null;
+          if (this.clockSec <= 0) return this.handlePeriodEnd();
+        }
+
         // Tip-Off Announcement
         if (!this.started) {
           this.started = true;
@@ -723,8 +845,30 @@
           this.clutchMode = false;
         }
 
-        // Time step: 60s in regular play, ~22s (1 possession) in Clutch Time!
-        var stepSec = this.clutchMode ? Math.min(this.clockSec, 20 + Math.floor(Math.random() * 6)) : Math.min(this.clockSec, 60);
+        // Interactive Coach Timeout in final 45s of a close game — checked BEFORE the
+        // clock advances so calling timeout takes 0 seconds and 0 possessions off the board!
+        if (this.clutchMode && !this.timeoutOffered && this.onCourt && this.clockSec <= 46 && this.clockSec >= 10 && Math.abs(this.getScoreDiff()) <= 5) {
+          this.timeoutOffered = true;
+          this.paused = true;
+          if (NSB.core.audio) NSB.core.audio.whistle();
+          this.addLog('⏱️ DESCONTO DE TEMPO! O mister reúne a equipa no banco para desenhar a jogada decisiva!', 'highlight');
+          return {
+            event: 'timeout',
+            context: {
+              clock: this.clock,
+              quarter: this.quarter,
+              scoreDiff: this.getScoreDiff(),
+              homeShort: this.homeTeam.short,
+              awayShort: this.awayTeam.short,
+              homeScore: this.homeScore,
+              awayScore: this.awayScore
+            }
+          };
+        }
+
+        // Time step: 60s in regular play, 14-18s (~1 possession) in Clutch Time!
+        var prevClockSec = this.clockSec;
+        var stepSec = this.clutchMode ? Math.min(this.clockSec, 14 + Math.floor(Math.random() * 5)) : Math.min(this.clockSec, 60);
         if (stepSec <= 0) stepSec = 1;
         var stepMin = stepSec / 60;
 
@@ -762,35 +906,59 @@
           this.energy = clamp(this.energy + benchRec * stepMin, 5, cap);
         }
 
-        // Evaluate Coach Rotation (only on minute boundaries or clutch start)
-        if (!this.clutchMode || this.clockSec === 120 || this.clockSec === 60) {
+        // Evaluate Coach Rotation (every regular tick; clutch rotation on minute crossings)
+        if (!this.clutchMode || Math.floor(prevClockSec / 60) !== Math.floor(this.clockSec / 60)) {
           this.evaluateCoachRotation();
         }
 
-        // Interactive Coach Timeout in final 45s of a close game!
-        if (this.clutchMode && !this.timeoutOffered && this.onCourt && this.clockSec <= 46 && this.clockSec >= 10 && Math.abs(this.getScoreDiff()) <= 5) {
-          this.timeoutOffered = true;
-          this.paused = true;
-          if (NSB.core.audio) NSB.core.audio.whistle();
-          this.addLog('⏱️ DESCONTO DE TEMPO! O mister reúne a equipa no banco para desenhar a jogada decisiva!', 'highlight');
-          return {
-            event: 'timeout',
-            context: {
-              clock: this.clock,
-              quarter: this.quarter,
-              scoreDiff: this.getScoreDiff(),
-              homeShort: this.homeTeam.short,
-              awayShort: this.awayTeam.short,
-              homeScore: this.homeScore,
-              awayScore: this.awayScore
-            }
-          };
+        // Exact possession budget for this tick (shared-model pace, both teams combined)
+        var ratePerMin = ((this.isOvertime ? NSB.match.model.CONFIG.possessionsPerOT / 5 : NSB.match.model.CONFIG.possessionsPerQuarter / 10) * 2);
+        this.possAccumulator += (stepSec / 60) * ratePerMin;
+        var count = Math.floor(this.possAccumulator + 1e-9);
+        if (count < 0) count = 0;
+        this.possAccumulator -= count;
+        if (this.clutchMode && count === 0 && this.clockSec > 0) {
+          // Borrow 1 possession from the remaining quarter budget so clutch ticks never go empty.
+          // Only borrow when the remaining time budget can repay it (keeps quarter totals exact).
+          var futureBudget = (this.clockSec / 60) * ratePerMin;
+          if (this.possAccumulator + futureBudget >= 1 - 1e-9) {
+            count = 1;
+            this.possAccumulator -= 1;
+          }
         }
+        if (this.clockSec <= 0 && this.possAccumulator >= 0.5 - 1e-9) {
+          // Flush a >=0.5 fractional remainder at period end so quarter/OT totals stay exact.
+          count += 1;
+          this.possAccumulator -= 1;
+        }
+
+        // Build this tick's alternating possession queue (arrow flips for every slot enqueued)
+        var queue = [];
+        for (var q = 0; q < count; q++) {
+          queue.push(this.nextPossessionIsMy ? 'my' : 'opp');
+          this.nextPossessionIsMy = !this.nextPossessionIsMy;
+        }
+
+        this.tickSummary = { myTotal: 0, oppTotal: 0, hybridNote: null, isClutch: this.clutchMode };
 
         // Pending Timeout Play triggers immediately after coach timeout!
         if (this.pendingTimeoutPlay && this.onCourt) {
           var chosenPlay = this.pendingTimeoutPlay;
           this.pendingTimeoutPlay = null;
+          var toSide = chosenPlay === 'defense_press' ? 'opp' : 'my';
+          var toIdx = queue.indexOf(toSide);
+          if (toIdx === -1 && queue.length > 0) {
+            toIdx = 0;
+            this.alignQueueSlot(queue, toIdx, toSide);
+          }
+          if (toIdx !== -1) {
+            for (var ti = 0; ti < toIdx; ti++) {
+              this.simulateQueuedSlot(queue[ti]);
+            }
+            this.pendingPossessions = queue.slice(toIdx + 1);
+          } else {
+            this.pendingPossessions = [];
+          }
           this.paused = true;
           this.minutesSinceKeyMoment = 0;
           var forcedToId = chosenPlay === 'iso'
@@ -806,50 +974,81 @@
         }
 
         // Tactical Intentional Foul Free Throws in final 28s when leading by 1-4!
+        // Consumes a real 'my' possession from the queue instead of replacing the whole tick.
         if (this.clutchMode && this.onCourt && this.clockSec <= 28 && this.clockSec >= 4 && this.getScoreDiff() >= 1 && this.getScoreDiff() <= 4 && Math.random() < 0.65) {
-          this.paused = true;
-          this.minutesSinceKeyMoment = 0;
-          var ftAlloc = NSB.match.playDirector
-            ? NSB.match.playDirector.selectSituation(this, { forcedId: 'clutch_freethrows', isClutch: true, reasonTag: 'Falta tática nos últimos segundos!' })
-            : 'freethrow';
-          this.activeMoment = this.createMomentContext(ftAlloc, true, this.clock);
-          this.addLog('🚨 [★★★★] FALTA TÁTICA! Lances livres sob pressão máxima!', 'highlight');
-          return { event: 'key_moment', context: this.activeMoment };
+          var ftIdx = queue.indexOf('my');
+          if (ftIdx === -1 && queue.length > 0) {
+            ftIdx = 0;
+            this.alignQueueSlot(queue, ftIdx, 'my');
+          }
+          if (ftIdx !== -1) {
+            for (var fi = 0; fi < ftIdx; fi++) {
+              this.simulateQueuedSlot(queue[fi]);
+            }
+            this.pendingPossessions = queue.slice(ftIdx + 1);
+            this.paused = true;
+            this.minutesSinceKeyMoment = 0;
+            var ftAlloc = NSB.match.playDirector
+              ? NSB.match.playDirector.selectSituation(this, { forcedId: 'clutch_freethrows', isClutch: true, reasonTag: 'Falta tática nos últimos segundos!' })
+              : 'freethrow';
+            this.activeMoment = this.createMomentContext(ftAlloc, true, this.clock);
+            this.addLog('🚨 [★★★★] FALTA TÁTICA! Lances livres sob pressão máxima!', 'highlight');
+            return { event: 'key_moment', context: this.activeMoment };
+          }
         }
 
-        // Check Key Moment Trigger (replaces ONLY 1 possession, not the whole minute!)
-        var triggeredKM = this.shouldTriggerKeyMoment(this.clutchMode);
-        if (triggeredKM) {
-          this.paused = true;
-          this.minutesSinceKeyMoment = 0;
+        // Check Key Moment Trigger (replaces ONLY 1 possession from this tick's queue!)
+        if (queue.length > 0 && this.shouldTriggerKeyMoment(this.clutchMode)) {
+          var hasMySlot = queue.indexOf('my') !== -1;
+          var hasOppSlot = queue.indexOf('opp') !== -1;
+          var onlyMySlot = hasMySlot && !hasOppSlot;
+          var onlyOppSlot = hasOppSlot && !hasMySlot;
+          var emergencyLastShot = this.clutchMode && this.clockSec <= 18 && this.getScoreDiff() <= 0;
+          var dirOverrides = { isClutch: this.clutchMode, allowFreeThrow: true };
+
+          if (emergencyLastShot) {
+            dirOverrides.onlyOffense = true;
+            dirOverrides.allowFreeThrow = false;
+            dirOverrides.minDifficulty = 3;
+            if (onlyOppSlot) {
+              this.alignQueueSlot(queue, 0, 'my');
+              onlyOppSlot = false;
+              onlyMySlot = true;
+            }
+          } else if (this.clutchMode) {
+            if (onlyMySlot) dirOverrides.onlyOffense = true;
+            else if (onlyOppSlot) dirOverrides.onlyDefense = true;
+          }
 
           var alloc;
           if (NSB.match.playDirector) {
-            var dirOverrides = { isClutch: this.clutchMode, allowFreeThrow: true };
-            if (this.clutchMode && this.clockSec <= 18 && this.getScoreDiff() <= 0) {
-              dirOverrides.onlyOffense = true;
-              dirOverrides.allowFreeThrow = false;
-              dirOverrides.minDifficulty = 3;
-            }
             alloc = NSB.match.playDirector.selectSituation(this, dirOverrides);
           } else {
             alloc = pickWeightedMoment(this.posWeights, {
-              allowFreeThrow: true,
+              allowFreeThrow: dirOverrides.allowFreeThrow !== false,
               ftProb: this.clutchMode ? 0.14 : 0.08,
-              posture: this.posture
+              posture: this.posture,
+              onlyOffense: dirOverrides.onlyOffense,
+              onlyDefense: dirOverrides.onlyDefense
             });
           }
 
           var resolvedType = (typeof alloc === 'object' && alloc.situation) ? alloc.situation.baseType : alloc;
-
-          // Simulate the OTHER side's possession of this minute so Key Moments don't erase opponent offense!
-          if (!this.clutchMode) {
-            if (resolvedType === 'defense') {
-              this.simulateSinglePossession(true, false);
-            } else {
-              this.simulateSinglePossession(false, false);
-            }
+          var kmIsMyOffense = resolvedType !== 'defense';
+          var kmSide = kmIsMyOffense ? 'my' : 'opp';
+          var kmIdx = queue.indexOf(kmSide);
+          if (kmIdx === -1) {
+            kmIdx = 0;
+            this.alignQueueSlot(queue, kmIdx, kmSide);
           }
+
+          // Simulate all slots BEFORE the key moment; queue the rest for after resolution.
+          for (var ki = 0; ki < kmIdx; ki++) {
+            this.simulateQueuedSlot(queue[ki]);
+          }
+          this.pendingPossessions = queue.slice(kmIdx + 1);
+          this.paused = true;
+          this.minutesSinceKeyMoment = 0;
 
           this.activeMoment = this.createMomentContext(alloc, this.clutchMode, this.clock);
           var dMeta = this.activeMoment.difficultyMeta;
@@ -863,53 +1062,14 @@
           return { event: 'key_moment', context: this.activeMoment };
         }
 
-        // Normal Simulation Tick (Possessions!)
-        if (this.clutchMode) {
-          // 1 single alternating possession in Clutch Time
-          var myPossNow = this.step % 2 === 1;
-          var cRes = this.simulateSinglePossession(myPossNow, false);
-          if (cRes.scored > 0) {
-            var teamShort = myPossNow ? this.playerTeam.short : this.oppTeam.short;
-            this.addLog(
-              (myPossNow ? '🏀 ' : '⚠️ ') + teamShort + ' marca +' + cRes.scored + (cRes.isFT ? ' (Lances Livres)' : '') + ' em posse tensa! (' + this.homeScore + '-' + this.awayScore + ')',
-              myPossNow ? 'good' : 'bad'
-            );
-          } else {
-            this.addLog('Defesa sólida! Lançamento contestado falha no momento decisivo.');
-          }
-        } else {
-          // Full minute: ~2 possessions per team (1.85 avg => realistic 74 poss/game, 75-92 pts!)
-          var myTotal = 0;
-          var oppTotal = 0;
-          var hybridNote = null;
-          var possCount = Math.random() < 0.85 ? 2 : 1;
-
-          for (var pIdx = 0; pIdx < possCount; pIdx++) {
-            var rMy = this.simulateSinglePossession(true, !hybridNote);
-            myTotal += rMy.scored;
-            if (rMy.note) hybridNote = rMy.note;
-
-            var rOpp = this.simulateSinglePossession(false, !hybridNote);
-            oppTotal += rOpp.scored;
-            if (rOpp.note) hybridNote = rOpp.note;
-          }
-
-          if (hybridNote) {
-            this.addLog(hybridNote, 'good');
-          } else if (this.runPoints >= 8 && (myTotal > 0 || oppTotal > 0)) {
-            var runShort = this.runTeam === 'my' ? this.playerTeam.short : this.oppTeam.short;
-            this.addLog('🔥 PARCIAL DE ' + this.runPoints + '-0 para ' + runShort + '!', this.runTeam === 'my' ? 'good' : 'bad');
-          } else if (myTotal > 0 && oppTotal > 0) {
-            this.addLog('Troca de cestos: ' + this.playerTeam.short + ' (+' + myTotal + ') e ' + this.oppTeam.short + ' (+' + oppTotal + ').');
-          } else if (myTotal > 0) {
-            this.addLog(this.playerTeam.short + ' converte +' + myTotal + ' pts em ataque organizado.');
-          } else if (oppTotal > 0) {
-            this.addLog(this.oppTeam.short + ' marca +' + oppTotal + ' pts.');
-          } else {
-            var ambient = NSB.data.AMBIENT_PLAYS[Math.floor(Math.random() * NSB.data.AMBIENT_PLAYS.length)];
-            this.addLog(ambient);
-          }
+        // Normal Simulation Tick: consume every slot in this tick's possession queue.
+        for (var qi = 0; qi < queue.length; qi++) {
+          this.simulateQueuedSlot(queue[qi]);
         }
+        if (!this.clutchMode) {
+          this.logTickSummary();
+        }
+        this.tickSummary = null;
 
         // Quarter End / Halftime / Overtime / Final Buzzer Check
         if (this.clockSec <= 0) {
@@ -920,6 +1080,8 @@
       },
 
       handlePeriodEnd: function () {
+        this.pendingPossessions = [];
+        this.tickSummary = null;
         if (this.quarter === 1) {
           this.quarter = 2;
           this.clockSec = 600;
@@ -1018,6 +1180,19 @@
         var isClutch = Boolean(this.activeMoment && this.activeMoment.clutch);
         var diffTier = (this.activeMoment && this.activeMoment.difficulty) || 2;
         var diffMeta = (this.activeMoment && this.activeMoment.difficultyMeta) || { rewardMult: 1.0, missPenaltyMult: 1.0, momentumMult: 1.0 };
+        var isChainMoment = Boolean(this.activeMoment && this.activeMoment.fromSteal);
+
+        // Telemetry: every resolved key/chain moment is one real possession
+        if (isChainMoment) {
+          this.telemetry.chainPossMy += 1;
+          if (!this.isOvertime) this.telemetry.regulationPossMy += 1;
+        } else if (mType === 'defense') {
+          this.telemetry.kmPossOpp += 1;
+          if (!this.isOvertime) this.telemetry.regulationPossOpp += 1;
+        } else {
+          this.telemetry.kmPossMy += 1;
+          if (!this.isOvertime) this.telemetry.regulationPossMy += 1;
+        }
 
         var wasOnFire = this.onFire;
         this.stats.momentsTotal += 1;
@@ -1077,6 +1252,7 @@
         var momMult = diffMeta.momentumMult || 1.0;
         if (kmResult.points > 0) {
           this.addPoints(true, kmResult.points);
+          if (this.tickSummary) this.tickSummary.myTotal += kmResult.points;
           if (kmResult.assist) {
             this.playmakingBuff = clamp(this.playmakingBuff + 0.032 * momMult, 0, 0.085);
           }
@@ -1087,6 +1263,7 @@
             var oppPts = typeof kmResult.oppPoints === 'number' ? kmResult.oppPoints : 2;
             if (oppPts > 0) {
               this.addPoints(false, oppPts);
+              if (this.tickSummary) this.tickSummary.oppTotal += oppPts;
             }
             // Guaranteed referee whistle (pump fake / reach-in foul) OR residual reckless foul risk!
             var foulCalled = Boolean(kmResult.foulGuaranteed) || (Boolean(kmResult.committedFoul) && Math.random() < 0.65);
@@ -1142,7 +1319,33 @@
         }
 
         // Chained Reward: Steal / Block triggers immediate Fast-Break!
-        if (kmResult.triggersFastbreak && !this.finished && !this.fouledOut) {
+        // (No transition play once the period clock has expired at 0:00.)
+        var canTriggerChain = Boolean(kmResult.triggersFastbreak && !this.finished && !this.fouledOut && this.clockSec > 0);
+        if (canTriggerChain) {
+          // The chain fast-break is a real 'my' transition possession: consume a queued
+          // 'my' slot, or borrow from the future budget so totals never inflate.
+          var chainConsumedPending = false;
+          if (this.pendingPossessions && this.pendingPossessions.length > 0 && this.pendingPossessions[0] === 'my') {
+            this.pendingPossessions.shift();
+            chainConsumedPending = true;
+          } else if (this.pendingPossessions && this.pendingPossessions.indexOf('my') !== -1) {
+            this.pendingPossessions.splice(this.pendingPossessions.indexOf('my'), 1);
+            chainConsumedPending = true;
+          }
+          if (!chainConsumedPending) {
+            var chainRate = ((this.isOvertime ? NSB.match.model.CONFIG.possessionsPerOT / 5 : NSB.match.model.CONFIG.possessionsPerQuarter / 10) * 2);
+            var chainFutureBudget = this.possAccumulator + (this.clockSec / 60) * chainRate;
+            var canRepay = chainFutureBudget >= 1 - 1e-9 || (!this.isOvertime && this.quarter < 4);
+            if (canRepay) {
+              this.possAccumulator -= 1;
+              this.nextPossessionIsMy = false;
+            } else {
+              // No remaining possession budget can repay this transition (end of Q4/OT).
+              canTriggerChain = false;
+            }
+          }
+        }
+        if (canTriggerChain) {
           var fbId = (this.playerPosition === 'PG' && Math.random() < 0.45) ? 'fastbreak_2v1' : 'fastbreak_1v0';
           var fbAlloc = NSB.match.playDirector
             ? NSB.match.playDirector.selectSituation(this, { forcedId: fbId, isClutch: isClutch, reasonTag: 'Saída rápida após roubo de bola!' })
@@ -1156,6 +1359,14 @@
 
         this.activeMoment = null;
         this.paused = false;
+
+        // Drain remaining queued possessions from this tick (with the player's live
+        // onCourt state, so a foul-out immediately runs the rest off-court).
+        this.drainPendingPossessions();
+        if (!this.clutchMode) {
+          this.logTickSummary();
+        }
+        this.tickSummary = null;
 
         // Check immediate coach reaction (foul trouble / cold streak)
         this.evaluateCoachRotation();
