@@ -98,7 +98,14 @@
       homeScore: sim.homeScore,
       awayScore: sim.awayScore,
       quarterScores: sim.quarterScores,
-      wentToOvertime: sim.wentToOvertime
+      wentToOvertime: sim.wentToOvertime,
+      // Stage 1.4 foul/FT telemetry passthrough (data-only; used by tools/simulate-match.js)
+      fouls: sim.fouls,
+      fta: sim.fta,
+      ftm: sim.ftm,
+      bonusTrips: sim.bonusTrips,
+      andOnes: sim.andOnes,
+      ftWithoutFoulViolations: sim.ftWithoutFoulViolations || 0
     };
   }
 

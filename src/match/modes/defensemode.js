@@ -55,12 +55,17 @@
   }
 
   function rollOppFreeThrows(oppRating, count) {
-    var ftProb = Math.max(0.58, Math.min(0.88, 0.68 + (oppRating - 60) * 0.004));
+    var model = NSB.match.model;
+    if (model && typeof model.rollFreeThrows === 'function' && typeof model.computeFreeThrowProb === 'function') {
+      return model.rollFreeThrows(count, model.computeFreeThrowProb(oppRating)).points;
+    }
+    var rating = (typeof oppRating === 'number' && isFinite(oppRating)) ? oppRating : 65;
+    var ftProb = Math.max(0.60, Math.min(0.88, 0.745 + (rating - 65) * 0.0025));
     var pts = 0;
     for (var i = 0; i < count; i++) {
       if (Math.random() < ftProb) pts += 1;
     }
-    return Math.max(1, pts); // At least 1 FT made so a foul always hurts!
+    return pts; // No floor: 0/2 misses are possible, matching NSB.match.model
   }
 
   // =========================================================================
@@ -438,6 +443,8 @@
             success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
             steal: 0, block: 0, rebound: 0, drive: 0,
             oppPoints: ftPts,
+            ftaOpp: 2,
+            ftmOpp: ftPts,
             committedFoul: true,
             foulGuaranteed: true,
             foulType: 'shooting_foul',
@@ -467,17 +474,38 @@
           foulFlash = 0.45;
           if (audio) audio.whistle();
           R.spawnBurst(env.particles, attacker.x, attacker.y, '#EF4444', 18);
-          var reachPts = rollOppFreeThrows(env.oppRating, 2);
-          env.finish({
-            success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
-            steal: 0, block: 0, rebound: 0, drive: 0,
-            oppPoints: reachPts,
-            committedFoul: true,
-            foulGuaranteed: true,
-            foulType: 'reach_in',
-            ratingDelta: -0.62,
-            commentary: 'FALTA DE ROUBO! Tentaste roubar fora de tempo e o árbitro apitou falta (+' + reachPts + ' PTS rival)!'
-          }, 'FALTA DE ROUBO!', '#DF2935');
+          // FIBA bonus: 5th+ team foul (teamFoulsMy >= 4) -> 2 bonus FTs; otherwise sideout only
+          var inBonus = Boolean(env.inBonus || (typeof env.teamFoulsMy === 'number' && env.teamFoulsMy >= 4));
+          if (inBonus) {
+            var reachPts = rollOppFreeThrows(env.oppRating, 2);
+            env.finish({
+              success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
+              steal: 0, block: 0, rebound: 0, drive: 0,
+              oppPoints: reachPts,
+              ftaOpp: 2,
+              ftmOpp: reachPts,
+              bonusFT: true,
+              committedFoul: true,
+              foulGuaranteed: true,
+              foulType: 'reach_in',
+              ratingDelta: -0.62,
+              commentary: 'FALTA DE ROUBO EM BÓNUS! Contacto ilegal no drible — o rival converte ' + reachPts + '/2 lances livres (+' + reachPts + ' PTS)!'
+            }, 'FALTA DE ROUBO! (+' + reachPts + ' LIVRES)', '#DF2935');
+          } else {
+            env.finish({
+              success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
+              steal: 0, block: 0, rebound: 0, drive: 0,
+              oppPoints: 0,
+              ftaOpp: 0,
+              ftmOpp: 0,
+              bonusFT: false,
+              committedFoul: true,
+              foulGuaranteed: true,
+              foulType: 'reach_in',
+              ratingDelta: -0.62,
+              commentary: 'FALTA DE ROUBO! Contacto ilegal — reposição lateral para o rival (fora do bónus).'
+            }, 'FALTA DE ROUBO!', '#DF2935');
+          }
           return;
         }
         // No whistle, but severe stumble + huge attacker blow-by advantage!
@@ -556,6 +584,8 @@
                   success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
                   steal: 0, block: 0, rebound: 0, drive: 0,
                   oppPoints: 3,
+                  ftaOpp: 1,
+                  ftmOpp: 1,
                   committedFoul: true,
                   foulGuaranteed: true,
                   foulType: 'and_one',
@@ -1246,6 +1276,8 @@
           success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
           steal: 0, block: 0, rebound: 0, drive: 0,
           oppPoints: ftPts,
+          ftaOpp: 2,
+          ftmOpp: ftPts,
           committedFoul: true,
           foulGuaranteed: true,
           foulType: 'shooting_foul',
@@ -1372,6 +1404,8 @@
                   success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
                   steal: 0, block: 0, rebound: 0, drive: 0,
                   oppPoints: 3,
+                  ftaOpp: 1,
+                  ftmOpp: 1,
                   committedFoul: true,
                   foulGuaranteed: true,
                   foulType: 'and_one',

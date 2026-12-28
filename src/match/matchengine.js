@@ -205,7 +205,18 @@
         ftTripsMy: 0,
         ftTripsOpp: 0,
         regulationPossMy: 0,
-        regulationPossOpp: 0
+        regulationPossOpp: 0,
+        foulsMy: 0,
+        foulsOpp: 0,
+        ftaMy: 0,
+        ftaOpp: 0,
+        ftmMy: 0,
+        ftmOpp: 0,
+        bonusTripsMy: 0,
+        bonusTripsOpp: 0,
+        andOnesMy: 0,
+        andOnesOpp: 0,
+        ftWithoutFoulViolations: 0
       },
 
       // Rotation & On-Court state
@@ -520,21 +531,42 @@
         });
         var myCtx = model.buildTeamContext(this.playerTeam, {
           isHome: this.playerIsHome,
-          playerMod: playerMod
+          playerMod: playerMod,
+          teamFouls: this.teamFoulsMy
         });
         var oppCtx = model.buildTeamContext(this.oppTeam, {
-          isHome: !this.playerIsHome
+          isHome: !this.playerIsHome,
+          teamFouls: this.teamFoulsOpp
         });
         var myProbs = model.computePossessionProbs(myCtx, oppCtx);
         var oppProbs = model.computePossessionProbs(oppCtx, myCtx);
         return {
-          myProb: myProbs.scoreProb,
-          oppProb: oppProbs.scoreProb,
+          myProb: myProbs.make2Prob,
+          oppProb: oppProbs.make2Prob,
           myProbs: myProbs,
           oppProbs: oppProbs,
           myCtx: myCtx,
           oppCtx: oppCtx
         };
+      },
+
+      /**
+       * Charges one personal foul to the player, logging notable fouls (3rd/4th/5th)
+       * and triggering disqualification on the 5th foul (FIBA rules).
+       */
+      chargePersonalFoul: function (kindLabel) {
+        if (this.fouledOut) return false;
+        this.stats.fouls += 1;
+        if (this.stats.fouls >= 5) {
+          this.fouledOut = true;
+          this.onCourt = false;
+          this.addLog('🟥 5.ª FALTA!! Foste EXCLUÍDO da partida!', 'bad');
+        } else if (this.stats.fouls === 4) {
+          this.addLog('🚨 4.ª FALTA PESSOAL (' + kindLabel + ')! Uma falta e estás fora — máxima cautela!', 'bad');
+        } else if (this.stats.fouls === 3) {
+          this.addLog('⚠️ 3.ª FALTA PESSOAL (' + kindLabel + ')! Entraste em problemas de faltas.', 'bad');
+        }
+        return true;
       },
 
       /**
@@ -548,6 +580,36 @@
         var ev = NSB.match.model.simulatePossession(offCtx, defCtx);
         var scored = ev.points;
         var isFT = ev.isFT;
+        var defFouls = ev.defFoulsCommitted || 0;
+        var offFouls = ev.offFoulsCommitted || 0;
+
+        // Team fouls + foul/FT telemetry (team-level, independent of who is on court)
+        if (isMyOffense) {
+          this.teamFoulsOpp += defFouls;
+          this.teamFoulsMy += offFouls;
+          this.telemetry.foulsOpp += defFouls;
+          this.telemetry.foulsMy += offFouls;
+          if (ev.fta > 0) {
+            this.telemetry.ftaMy += ev.fta;
+            this.telemetry.ftmMy += ev.ftm || 0;
+            if (ev.bonusFT) this.telemetry.bonusTripsMy += 1;
+            if (ev.andOne) this.telemetry.andOnesMy += 1;
+          }
+        } else {
+          this.teamFoulsMy += defFouls;
+          this.teamFoulsOpp += offFouls;
+          this.telemetry.foulsMy += defFouls;
+          this.telemetry.foulsOpp += offFouls;
+          if (ev.fta > 0) {
+            this.telemetry.ftaOpp += ev.fta;
+            this.telemetry.ftmOpp += ev.ftm || 0;
+            if (ev.bonusFT) this.telemetry.bonusTripsOpp += 1;
+            if (ev.andOne) this.telemetry.andOnesOpp += 1;
+          }
+        }
+        if (ev.fta > 0 && !ev.foul) {
+          this.telemetry.ftWithoutFoulViolations += 1;
+        }
 
         if (scored > 0) {
           this.addPoints(isMyOffense, scored);
@@ -556,6 +618,41 @@
         } else {
           this.possessionHome = isMyOffense ? !this.playerIsHome : this.playerIsHome;
           this.ballTargetX = 0.28 + Math.random() * 0.44;
+        }
+
+        // Personal Foul Charging on Background Possessions (while on court and not fouled out)
+        if (this.onCourt && !this.fouledOut) {
+          if (!isMyOffense && defFouls > 0) {
+            // Player is 1 of 5 defenders on court — base involvement ~0.175, scaled by
+            // position, defense skill, work rate and foul-trouble caution.
+            var involveProb = 0.175;
+            if (this.playerPosition === 'C') involveProb += 0.035;
+            else if (this.playerPosition === 'PG') involveProb -= 0.01;
+            var defSkill = typeof this.playerSkills.defense === 'number' ? this.playerSkills.defense : 30;
+            involveProb += (50 - defSkill) * 0.0008;
+            if (this.workRate === 'hard') involveProb += 0.045;
+            else if (this.workRate === 'easy') involveProb -= 0.04;
+            if (this.stats.fouls >= 3) involveProb *= 0.72;
+            involveProb = clamp(involveProb, 0.06, 0.30);
+
+            for (var df = 0; df < defFouls && !this.fouledOut; df++) {
+              if (Math.random() < involveProb) {
+                this.chargePersonalFoul('DEFESA');
+              }
+            }
+          } else if (isMyOffense && offFouls > 0) {
+            var offUsage = this.role.usageRate || 0.24;
+            if (this.posture === 'star') offUsage *= 1.24;
+            else if (this.posture === 'collective') offUsage *= 0.85;
+            var offInvolve = clamp(offUsage * 0.6, 0.05, 0.45);
+
+            for (var of = 0; of < offFouls && !this.fouledOut; of++) {
+              if (Math.random() < offInvolve) {
+                this.stats.turnovers += 1;
+                this.chargePersonalFoul('ATAQUE');
+              }
+            }
+          }
         }
 
         // Hybrid Secondary Stats while ON COURT (strictly gated by real performance!)
@@ -593,19 +690,42 @@
               note = '🤝 Circulação perfeita! Assistes o colega para +' + scored + ' PTS (+1 AST).';
             } else if (roll < astChance + ptsChance) {
               this.stats.points += scored;
-              if (isFT) {
-                this.stats.ftm += scored;
-                this.stats.fta += 2;
-                note = '🎯 Sofres falta na penetração e convertes ' + scored + '/2 lances livres (+' + scored + ' PTS).';
-              } else {
+              if (ev.isFT) {
+                // Credit the actual FT trip (2 or 3 attempts, bonus or shooting foul)
+                this.stats.fta += ev.fta || 0;
+                this.stats.ftm += ev.ftm || 0;
+                if (ev.fta >= 3) {
+                  note = '🎯 Falta no triplo! Convertes ' + ev.ftm + '/' + ev.fta + ' lances livres (+' + scored + ' PTS).';
+                } else if (ev.bonusFT) {
+                  note = '🎯 BÓNUS! Sofres falta sem lançamento e convertes ' + ev.ftm + '/' + ev.fta + ' lances livres (+' + scored + ' PTS).';
+                } else {
+                  note = '🎯 Sofres falta na penetração e convertes ' + ev.ftm + '/' + ev.fta + ' lances livres (+' + scored + ' PTS).';
+                }
+              } else if (ev.andOne) {
+                // And-one: FG counts + the bonus FT (reconciles with ev.points)
                 this.stats.fgm += 1;
                 this.stats.fga += 1;
-                if (scored === 3) {
+                this.stats.fta += ev.fta || 0;
+                this.stats.ftm += ev.ftm || 0;
+                if (ev.made3) {
                   this.stats.made3 += 1;
                   this.stats.att3 += 1;
-                  note = '🔥 Recebes no canto e cravas um triplo em ritmo (+3 PTS)!';
+                  note = '🔥 TRIPLO COM FALTA (4 PTS)! Convertes o lance livre do and-one (+' + scored + ' PTS)!';
                 } else {
                   this.stats.made2 += 1;
+                  note = '💪 AND-ONE! Cesto convertido com falta — lance livre dentro (+' + scored + ' PTS)!';
+                }
+              } else {
+                this.stats.fga += ev.fga || 0;
+                this.stats.fgm += ev.fgm || 0;
+                this.stats.made2 += ev.made2 || 0;
+                this.stats.made3 += ev.made3 || 0;
+                this.stats.att3 += ev.att3 || 0;
+                if (scored === 3) {
+                  note = '🔥 Recebes no canto e cravas um triplo em ritmo (+3 PTS)!';
+                } else if (ev.offensiveRebound) {
+                  note = '💪 Ressalto ofensivo! Segundas chances e finalizas no garrafão (+2 PTS)!';
+                } else {
                   note = '⚡ Movimento sem bola perfeito — finalizas fácil no garrafão (+2 PTS)!';
                 }
               }
@@ -794,7 +914,11 @@
           energy: Math.round(this.energy),
           opponentRating: this.oppTeam.rating,
           hotHand: Boolean(this.onFire),
-          fouls: this.stats.fouls
+          fouls: this.stats.fouls,
+          teamFoulsMy: this.teamFoulsMy,
+          teamFoulsOpp: this.teamFoulsOpp,
+          inBonus: this.teamFoulsMy >= NSB.match.model.CONFIG.teamFoulBonusLimit,
+          oppInBonus: this.teamFoulsOpp >= NSB.match.model.CONFIG.teamFoulBonusLimit
         };
       },
 
@@ -1086,6 +1210,7 @@
           this.quarter = 2;
           this.clockSec = 600;
           this.clock = '10:00';
+          // FIBA: team fouls reset to 0 at the start of each new quarter (Q1 -> Q2)
           this.teamFoulsMy = 0;
           this.teamFoulsOpp = 0;
           this.addLog('Fim do 1.º Quarto (' + this.homeScore + '-' + this.awayScore + '). Arranca o 2.º Quarto!', 'highlight');
@@ -1105,6 +1230,7 @@
           this.quarter = 4;
           this.clockSec = 600;
           this.clock = '10:00';
+          // FIBA: team fouls reset to 0 at the start of each new quarter (Q3 -> Q4)
           this.teamFoulsMy = 0;
           this.teamFoulsOpp = 0;
           this.addLog('Início do 4.º e último Quarto! (' + this.homeScore + '-' + this.awayScore + ')', 'highlight');
@@ -1116,6 +1242,8 @@
         if (this.homeScore === this.awayScore) {
           if (this.quarter < 6) {
             // REAL PLAYABLE 5-MINUTE OVERTIME!
+            // Authentic FIBA rule: team fouls from Q4 CARRY OVER into OT (and OT1 -> OT2).
+            // We intentionally do NOT reset this.teamFoulsMy / this.teamFoulsOpp here.
             this.quarter += 1;
             this.isOvertime = true;
             this.clutchMode = true;
@@ -1149,6 +1277,7 @@
         this.quarter = 3;
         this.clockSec = 600;
         this.clock = '10:00';
+        // FIBA: team fouls reset to 0 at the start of Q3 after halftime
         this.teamFoulsMy = 0;
         this.teamFoulsOpp = 0;
         // Small halftime recovery (never pushes energy above recovery cap) — break also cools off Hot Hand!
@@ -1213,23 +1342,57 @@
           this.onFire = false;
         }
 
-        // Detailed Box Score tracking
+        // Detailed Box Score tracking (Stage 1.4: fouls, FTs, bonus & and-ones)
         var ownPts = (kmResult.points && !kmResult.assist) ? kmResult.points : 0;
         this.stats.points += ownPts;
         if (isClutch && ownPts > 0) this.stats.clutchPoints += ownPts;
 
-        if (mType === 'freethrow') {
-          this.stats.fta += 2;
-          this.stats.ftm += ownPts;
-        } else if (kmResult.drawnFoul) {
-          this.stats.fta += 2;
+        var made2 = kmResult.made2 || 0;
+        var made3 = kmResult.made3 || 0;
+        var isPlayerAndOne = Boolean(kmResult.andOne) && mType !== 'defense' && !kmResult.assist;
+        if (isPlayerAndOne && made2 + made3 === 0) {
+          made2 = 1;
+        }
+
+        if (isPlayerAndOne) {
+          // Shooting And-One: FG counts + 1 bonus FT + opponent team foul
+          var andOneFta = kmResult.fta || 1;
+          var andOneFtm = typeof kmResult.ftm === 'number'
+            ? kmResult.ftm
+            : Math.max(0, ownPts - (made3 ? 3 : 2));
+          this.stats.fgm += 1;
+          this.stats.fga += 1;
+          if (made3) this.stats.att3 += 1;
+          this.stats.fta += andOneFta;
+          this.stats.ftm += andOneFtm;
+          this.teamFoulsOpp += 1;
+          this.telemetry.foulsOpp += 1;
+          this.telemetry.ftaMy += andOneFta;
+          this.telemetry.ftmMy += andOneFtm;
+          this.telemetry.andOnesMy += 1;
+        } else if (mType === 'freethrow') {
+          // Free-throw key moment: every FT trip corresponds to a foul by the opponent
+          var ftTripAttempts = kmResult.fta || 2;
+          this.stats.fta += ftTripAttempts;
           this.stats.ftm += ownPts;
           this.teamFoulsOpp += 1;
+          this.telemetry.foulsOpp += 1;
+          this.telemetry.ftaMy += ftTripAttempts;
+          this.telemetry.ftmMy += ownPts;
+        } else if (kmResult.drawnFoul) {
+          // Drawn foul without and-one: 2 FTs (or kmResult.fta) + opponent team foul
+          var drawnFta = kmResult.fta || 2;
+          this.stats.fta += drawnFta;
+          this.stats.ftm += ownPts;
+          this.teamFoulsOpp += 1;
+          this.telemetry.foulsOpp += 1;
+          this.telemetry.ftaMy += drawnFta;
+          this.telemetry.ftmMy += ownPts;
         } else if (mType !== 'defense' && !kmResult.assist) {
-          if (kmResult.made2 || kmResult.made3) {
+          if (made2 || made3) {
             this.stats.fgm += 1;
             this.stats.fga += 1;
-            if (kmResult.made3) this.stats.att3 += 1;
+            if (made3) this.stats.att3 += 1;
           } else if (kmResult.turnover || kmResult.foulType === 'offensive_foul') {
             this.stats.turnovers += 1;
           } else if (kmResult.shotAttempt || mType === 'shoot2' || mType === 'shoot3' || mType === 'open_3' || mType === 'open_layup' || mType === 'fastbreak') {
@@ -1240,8 +1403,8 @@
           }
         }
 
-        this.stats.made2 += kmResult.made2 || 0;
-        this.stats.made3 += kmResult.made3 || 0;
+        this.stats.made2 += made2;
+        this.stats.made3 += made3;
         this.stats.assists += kmResult.assist || 0;
         this.stats.steals += kmResult.steal || 0;
         this.stats.blocks += kmResult.block || 0;
@@ -1270,13 +1433,50 @@
             if (foulCalled) {
               this.stats.fouls += 1;
               this.teamFoulsMy += 1;
-              var foulKindTxt = kmResult.foulType === 'and_one'
-                ? '🚨 AND-ONE!! Falta + cesto (+3 PTS rival) — ' + this.stats.fouls + '/5 faltas!'
-                : (kmResult.foulType === 'shooting_foul'
-                  ? '🚨 FALTA DE LANÇAMENTO (' + this.stats.fouls + '/5)! Lances livres para o rival (+' + oppPts + ' PTS)!'
-                  : (kmResult.foulType === 'reach_in'
-                    ? '🚨 FALTA DE ROUBO (' + this.stats.fouls + '/5)! Contacto ilegal no drible!'
-                    : '🚨 FALTA PESSOAL (' + this.stats.fouls + '/5)! Cuidado com os problemas de faltas!'));
+              this.telemetry.foulsMy += 1;
+
+              // Opponent foul/FT telemetry for the resulting free throws
+              var kmFtaOpp = typeof kmResult.ftaOpp === 'number' ? kmResult.ftaOpp : null;
+              var kmFtmOpp = typeof kmResult.ftmOpp === 'number' ? kmResult.ftmOpp : null;
+              if (kmFtaOpp === null) {
+                if (kmResult.foulType === 'and_one') {
+                  kmFtaOpp = 1;
+                  kmFtmOpp = Math.max(0, oppPts - 2);
+                } else if (kmResult.foulType === 'shooting_foul') {
+                  kmFtaOpp = 2;
+                  kmFtmOpp = oppPts;
+                } else if (kmResult.foulType === 'reach_in' && kmResult.bonusFT) {
+                  kmFtaOpp = 2;
+                  kmFtmOpp = oppPts;
+                } else {
+                  kmFtaOpp = 0;
+                  kmFtmOpp = 0;
+                }
+              }
+              if (kmFtmOpp === null) kmFtmOpp = Math.min(kmFtaOpp, oppPts);
+              if (kmFtaOpp > 0) {
+                this.telemetry.ftaOpp += kmFtaOpp;
+                this.telemetry.ftmOpp += kmFtmOpp;
+              }
+              if (kmResult.foulType === 'and_one') this.telemetry.andOnesOpp += 1;
+              if (kmResult.foulType === 'reach_in' && kmResult.bonusFT) this.telemetry.bonusTripsOpp += 1;
+
+              var foulKindTxt;
+              if (kmResult.foulType === 'and_one') {
+                foulKindTxt = '🚨 AND-ONE!! Falta + cesto (+' + oppPts + ' PTS rival) — ' + this.stats.fouls + '/5 faltas!';
+              } else if (kmResult.foulType === 'shooting_foul') {
+                foulKindTxt = '🚨 FALTA DE LANÇAMENTO (' + this.stats.fouls + '/5)! Lances livres para o rival (+' + oppPts + ' PTS)!';
+              } else if (kmResult.foulType === 'reach_in') {
+                if (kmResult.bonusFT) {
+                  foulKindTxt = oppPts > 0
+                    ? '🚨 FALTA DE ROUBO (' + this.stats.fouls + '/5)! BÓNUS! Rival converte ' + oppPts + '/2 lances livres (+' + oppPts + ' PTS)!'
+                    : '🚨 FALTA DE ROUBO (' + this.stats.fouls + '/5)! BÓNUS! Rival falha os 2 lances livres (0/2).';
+                } else {
+                  foulKindTxt = '🚨 FALTA DE ROUBO (' + this.stats.fouls + '/5)! Reposição lateral adversária (fora do bónus).';
+                }
+              } else {
+                foulKindTxt = '🚨 FALTA PESSOAL (' + this.stats.fouls + '/5)! Cuidado com os problemas de faltas!';
+              }
               this.addLog(foulKindTxt, 'bad');
               if (this.stats.fouls >= 5) {
                 this.fouledOut = true;
@@ -1289,6 +1489,7 @@
           // Offensive foul (Charge on Euro-Step / 1v1 Drive) -> personal foul + turnover!
           this.stats.fouls += 1;
           this.teamFoulsMy += 1;
+          this.telemetry.foulsMy += 1;
           this.addLog('🚨 FALTA ATACANTE (' + this.stats.fouls + '/5)! Posse perdida para o adversário!', 'bad');
           if (this.stats.fouls >= 5) {
             this.fouledOut = true;

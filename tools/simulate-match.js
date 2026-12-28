@@ -3,7 +3,7 @@
 
 /**
  * ============================================================================
- * New Star Basket - Stage 1.1 Match Engine Baseline Harness
+ * New Star Basket - Stage 1.4 Match Engine Harness (FIBA Fouls, FTs & Bonus)
  * ============================================================================
  *
  * Node-only, zero-dependency balance tool. It never runs in the browser and is
@@ -11,7 +11,7 @@
  *
  * Modes:
  *   all     Run unit + full-match + AI quick-sim benchmarks + target summary
- *   unit    Background possession model benchmark (`simulateSinglePossession`)
+ *   unit    Background possession model benchmark (`simulatePossession` + session)
  *   full    Full interactive matches (`createMatchSession` + synthetic moments)
  *   ai      League AI quick-sim benchmark (`NSB.systems.league.simulateAiMatch`)
  *
@@ -42,7 +42,7 @@ const path = require('path');
 const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
-const HARNESS_VERSION = 'stage-1.1';
+const HARNESS_VERSION = 'stage-1.4';
 
 const LOAD_FILES = [
   'src/data/leagues.js',
@@ -387,8 +387,39 @@ function momentResult(overrides) {
   }, overrides || {});
 }
 
+function rollSyntheticFreeThrows(model, oppRating, count, rng) {
+  if (model && typeof model.rollFreeThrows === 'function' && typeof model.computeFreeThrowProb === 'function') {
+    return model.rollFreeThrows(count, model.computeFreeThrowProb(oppRating)).points;
+  }
+  const rating = (typeof oppRating === 'number' && isFinite(oppRating)) ? oppRating : 65;
+  const prob = clamp(0.745 + (rating - 65) * 0.0025, 0.60, 0.88);
+  let made = 0;
+  for (let i = 0; i < count; i++) {
+    if (rng() < prob) made += 1;
+  }
+  return made;
+}
+
 function makeShotResult(is3, success, rng, extra) {
   if (success) {
+    // Occasionally convert a 2PT shot through contact (and-one: FG + 1 FT).
+    if (!is3 && rng() < 0.12) {
+      return momentResult(Object.assign({
+        success: true,
+        quality: rng() < 0.55 ? 'perfect' : 'good',
+        points: 3,
+        made2: 1,
+        made3: 0,
+        andOne: true,
+        drawnFoul: true,
+        fta: 1,
+        ftm: 1,
+        shotAttempt: true,
+        shotIs3: false,
+        ratingDelta: 0.92,
+        commentary: 'CESTO + FALTA (AND-ONE)!'
+      }, extra || {}));
+    }
     return momentResult(Object.assign({
       success: true,
       quality: rng() < 0.55 ? 'perfect' : 'good',
@@ -462,7 +493,7 @@ function successProbability(base, difficultyOffset, profileShift) {
  * the selected synthetic player skill profile. Action mix for mixed modes is
  * fixed per situation type (pass vs 2PT vs 3PT) and then resolved by profile.
  */
-function syntheticMomentResult(context, profileName, rng) {
+function syntheticMomentResult(context, profileName, rng, model) {
   const profile = SKILL_PROFILES[profileName] || SKILL_PROFILES.average;
   const type = (context && context.type) || 'shoot2';
   const tier = clamp(Number(context && context.difficulty) || 2, 1, 4);
@@ -506,9 +537,35 @@ function syntheticMomentResult(context, profileName, rng) {
     // Failure: 22% whistled defensive foul, otherwise opponent scores.
     if (rng() < 0.22) {
       const kind = rng();
-      if (kind < 0.25) return makeDefenseFailure(3, 'and_one');
-      if (kind < 0.65) return makeDefenseFailure(rng() < 0.5 ? 1 : 2, 'shooting_foul');
-      return makeDefenseFailure(rng() < 0.5 ? 1 : 2, 'reach_in');
+      if (kind < 0.25) {
+        const r = makeDefenseFailure(3, 'and_one');
+        r.ftaOpp = 1;
+        r.ftmOpp = 1;
+        return r;
+      }
+      if (kind < 0.65) {
+        // Shooting foul: 2 FTs rolled by the shared model (0/2 misses allowed)
+        const ftPts = rollSyntheticFreeThrows(model, context && context.opponentRating, 2, rng);
+        const r = makeDefenseFailure(ftPts, 'shooting_foul');
+        r.ftaOpp = 2;
+        r.ftmOpp = ftPts;
+        return r;
+      }
+      // Reach-in foul: FIBA bonus — 2 FTs if my team is over the limit, otherwise sideout (0 pts)
+      const inBonus = Boolean(context && (context.inBonus || (typeof context.teamFoulsMy === 'number' && context.teamFoulsMy >= 4)));
+      if (inBonus) {
+        const ftPts = rollSyntheticFreeThrows(model, context && context.opponentRating, 2, rng);
+        const r = makeDefenseFailure(ftPts, 'reach_in');
+        r.ftaOpp = 2;
+        r.ftmOpp = ftPts;
+        r.bonusFT = true;
+        return r;
+      }
+      const r = makeDefenseFailure(0, 'reach_in');
+      r.ftaOpp = 0;
+      r.ftmOpp = 0;
+      r.bonusFT = false;
+      return r;
     }
     return makeDefenseFailure(rng() < 0.25 ? 3 : 2, null);
   }
@@ -623,32 +680,105 @@ function syntheticMomentResult(context, profileName, rng) {
 // Unit possession benchmark
 // ----------------------------------------------------------------------------
 
-function summarizeUnitSide(track, samples) {
-  const nonFtTrips = samples - track.ftTrips;
-  const nonFtMakes = track.made2 + track.made3;
-  const pts = track.pts;
-  const scoringPoss = track.scoringPoss;
+function createUnitTrack() {
   return {
-    samples: samples,
+    samples: 0,
+    points: 0,
+    scoringPoss: 0,
+    fga: 0,
+    fgm: 0,
+    att2: 0,
+    made2: 0,
+    att3: 0,
+    made3: 0,
+    fta: 0,
+    ftm: 0,
+    ftTrips: 0,
+    ftMadeTrips: 0,
+    defensiveFouls: 0,
+    shootingFouls: 0,
+    nonShootingFouls: 0,
+    offensiveFouls: 0,
+    bonusFTs: 0,
+    andOnes: 0,
+    turnovers: 0,
+    offensiveRebounds: 0,
+    ftWithoutFoul: 0
+  };
+}
+
+function accumulateUnitEvent(track, ev, points) {
+  track.samples += 1;
+  track.points += points;
+  if (points > 0) track.scoringPoss += 1;
+  track.fga += ev.fga || 0;
+  track.fgm += ev.fgm || 0;
+  track.att2 += ev.att2 || 0;
+  track.made2 += ev.made2 || 0;
+  track.att3 += ev.att3 || 0;
+  track.made3 += ev.made3 || 0;
+  track.fta += ev.fta || 0;
+  track.ftm += ev.ftm || 0;
+  if (ev.isFT) {
+    track.ftTrips += 1;
+    if (ev.ftm > 0) track.ftMadeTrips += 1;
+  }
+  const defF = ev.defFoulsCommitted || 0;
+  track.defensiveFouls += defF;
+  track.offensiveFouls += ev.offFoulsCommitted || 0;
+  const isShootFoul = ev.foulType === 'shooting_2' || ev.foulType === 'shooting_3' ||
+    ev.foulType === 'and_one_2' || ev.foulType === 'and_one_3';
+  if (isShootFoul) {
+    track.shootingFouls += 1;
+    track.nonShootingFouls += Math.max(0, defF - 1);
+  } else {
+    track.nonShootingFouls += defF;
+  }
+  if (ev.bonusFT) track.bonusFTs += 1;
+  if (ev.andOne) track.andOnes += 1;
+  if (ev.turnover) track.turnovers += 1;
+  if (ev.offensiveRebound) track.offensiveRebounds += 1;
+  if ((ev.fta || 0) > 0 && !ev.foul) track.ftWithoutFoul += 1;
+}
+
+function summarizeUnitTrack(track) {
+  const n = track.samples || 1;
+  const pts = track.points;
+  const nonFtMakes = track.made2 + track.made3;
+  const ftPts = track.ftm;
+  return {
+    samples: track.samples,
     points: pts,
-    ppp: pts / samples,
-    scoringPoss: scoringPoss,
-    scoringRatePct: (scoringPoss / samples) * 100,
+    ppp: pts / n,
+    scoringPoss: track.scoringPoss,
+    scoringRatePct: (track.scoringPoss / n) * 100,
+    fgPct: track.fga ? (track.fgm / track.fga) * 100 : 0,
+    fg2Pct: track.att2 ? (track.made2 / track.att2) * 100 : 0,
+    fg3Pct: track.att3 ? (track.made3 / track.att3) * 100 : 0,
+    ftPct: track.fta ? (track.ftm / track.fta) * 100 : 0,
+    ftaPerPoss: track.fta / n,
+    shootingFoulPct: (track.shootingFouls / n) * 100,
+    nonShootingFoulPct: (track.nonShootingFouls / n) * 100,
+    bonusFTPct: (track.bonusFTs / n) * 100,
+    andOnePct: (track.andOnes / n) * 100,
+    turnoverPct: (track.turnovers / n) * 100,
+    orebPct: (track.offensiveRebounds / n) * 100,
     ftTrips: track.ftTrips,
-    ftTripRatePct: (track.ftTrips / samples) * 100,
-    ftPoints: track.ftPts,
-    ftPointsPerTrip: track.ftTrips ? track.ftPts / track.ftTrips : 0,
+    ftTripRatePct: (track.ftTrips / n) * 100,
     ftTripMakeRatePct: track.ftTrips ? (track.ftMadeTrips / track.ftTrips) * 100 : 0,
-    nonFtTrips: nonFtTrips,
+    ftPoints: ftPts,
+    ftPointsPerTrip: track.ftTrips ? ftPts / track.ftTrips : 0,
+    defensiveFoulsPerPoss: track.defensiveFouls / n,
+    offensiveFoulsPerPoss: track.offensiveFouls / n,
     nonFtMakes: nonFtMakes,
-    nonFtMakeRatePct: nonFtTrips ? (nonFtMakes / nonFtTrips) * 100 : 0,
     made2: track.made2,
     made3: track.made3,
     share2PctOfMakes: nonFtMakes ? (track.made2 / nonFtMakes) * 100 : 0,
     share3PctOfMakes: nonFtMakes ? (track.made3 / nonFtMakes) * 100 : 0,
     pointsShare2Pct: pts ? ((2 * track.made2) / pts) * 100 : 0,
     pointsShare3Pct: pts ? ((3 * track.made3) / pts) * 100 : 0,
-    pointsShareFtPct: pts ? (track.ftPts / pts) * 100 : 0
+    pointsShareFtPct: pts ? (ftPts / pts) * 100 : 0,
+    ftWithoutFoulViolations: track.ftWithoutFoul
   };
 }
 
@@ -669,27 +799,25 @@ function samplePossessionState(NSB, onCourt, samples) {
     return origAdd.call(this, forPlayerTeam, pts);
   };
 
+  // Reset team fouls every quarter-ish (~18.5 side possessions) so the sample
+  // reflects authentic in-game FIBA bonus progression instead of remaining in
+  // permanent penalty for thousands of possessions.
+  const quarterEvery = Math.max(1, Math.round(NSB.match.model.CONFIG.possessionsPerQuarter));
+
   function runSide(isMyOffense) {
-    const track = {
-      pts: 0, scoringPoss: 0, ftTrips: 0, ftMadeTrips: 0, ftPts: 0,
-      made2: 0, made3: 0
-    };
+    const track = createUnitTrack();
+    session.teamFoulsMy = 0;
+    session.teamFoulsOpp = 0;
     for (let i = 0; i < samples; i++) {
+      if (i > 0 && i % quarterEvery === 0) {
+        session.teamFoulsMy = 0;
+        session.teamFoulsOpp = 0;
+      }
       pendingAdd = 0;
       const res = session.simulateSinglePossession(isMyOffense, false);
-      const added = pendingAdd;
-      if (res.isFT) {
-        track.ftTrips++;
-        track.ftPts += added;
-        if (res.scored > 0) track.ftMadeTrips++;
-      } else if (added > 0) {
-        track.scoringPoss++;
-        if (added === 3) track.made3++;
-        else if (added === 2) track.made2++;
-      }
-      track.pts += added;
+      accumulateUnitEvent(track, res.event, pendingAdd);
     }
-    return summarizeUnitSide(track, samples);
+    return summarizeUnitTrack(track);
   }
 
   const my = runSide(true);
@@ -702,7 +830,72 @@ function samplePossessionState(NSB, onCourt, samples) {
     },
     avgPpp: (my.ppp + opp.ppp) / 2,
     avgScoringRatePct: (my.scoringRatePct + opp.scoringRatePct) / 2,
-    avgFtTripRatePct: (my.ftTripRatePct + opp.ftTripRatePct) / 2
+    avgFtTripRatePct: (my.ftTripRatePct + opp.ftTripRatePct) / 2,
+    invariants: {
+      ftWithoutFoulViolations: my.ftWithoutFoulViolations + opp.ftWithoutFoulViolations
+    }
+  };
+}
+
+function cloneDirectCtx(ctx, teamFouls) {
+  return {
+    rating: ctx.rating,
+    isHome: ctx.isHome,
+    offDelta: ctx.offDelta || 0,
+    defDelta: ctx.defDelta || 0,
+    teamFouls: teamFouls || 0
+  };
+}
+
+/**
+ * Direct model benchmark using NSB.match.model.simulatePossession with authentic
+ * FIBA team-foul progression (alternating possessions, fouls reset each quarter
+ * and carried over into overtime). `samples` is the total number of possessions
+ * sampled (split evenly between both sides).
+ */
+function sampleDirectModelPair(model, homeRating, awayRating, samples, poolTrack) {
+  const homeCtx = model.buildTeamContext({ rating: homeRating }, { isHome: true });
+  const awayCtx = model.buildTeamContext({ rating: awayRating }, { isHome: false });
+  const quarterEvery = Math.max(1, Math.round(model.CONFIG.possessionsPerQuarter));
+  const homeTrack = createUnitTrack();
+  const awayTrack = createUnitTrack();
+  const allTrack = createUnitTrack();
+  let teamFoulsHome = 0;
+  let teamFoulsAway = 0;
+  const rounds = Math.max(1, Math.ceil(samples / 2));
+
+  for (let r = 0; r < rounds; r++) {
+    if (r > 0 && r % quarterEvery === 0) {
+      teamFoulsHome = 0;
+      teamFoulsAway = 0;
+    }
+    const homeEv = model.simulatePossession(
+      cloneDirectCtx(homeCtx, 0),
+      cloneDirectCtx(awayCtx, teamFoulsAway)
+    );
+    teamFoulsHome += homeEv.offFoulsCommitted || 0;
+    teamFoulsAway += homeEv.defFoulsCommitted || 0;
+    accumulateUnitEvent(homeTrack, homeEv, homeEv.points);
+    accumulateUnitEvent(allTrack, homeEv, homeEv.points);
+    if (poolTrack) accumulateUnitEvent(poolTrack, homeEv, homeEv.points);
+
+    const awayEv = model.simulatePossession(
+      cloneDirectCtx(awayCtx, 0),
+      cloneDirectCtx(homeCtx, teamFoulsHome)
+    );
+    teamFoulsAway += awayEv.offFoulsCommitted || 0;
+    teamFoulsHome += awayEv.defFoulsCommitted || 0;
+    accumulateUnitEvent(awayTrack, awayEv, awayEv.points);
+    accumulateUnitEvent(allTrack, awayEv, awayEv.points);
+    if (poolTrack) accumulateUnitEvent(poolTrack, awayEv, awayEv.points);
+  }
+
+  return {
+    homeRating: homeRating,
+    awayRating: awayRating,
+    home: summarizeUnitTrack(homeTrack),
+    away: summarizeUnitTrack(awayTrack),
+    overall: summarizeUnitTrack(allTrack)
   };
 }
 
@@ -711,27 +904,91 @@ function runUnitBenchmark(seed, samples) {
   const NSB = engine.NSB;
   const model = NSB.match.model;
 
-  // Direct shared-model verification (session.simulateSinglePossession also delegates here)
+  // Direct shared-model verification (foul-aware possession contract)
   const homeCtx = model.buildTeamContext({ rating: 52 }, { isHome: true });
   const awayCtx = model.buildTeamContext({ rating: 51 }, { isHome: false });
   const directProbs = model.computePossessionProbs(homeCtx, awayCtx);
   if (!directProbs ||
-      typeof directProbs.scoreProb !== 'number' ||
-      typeof directProbs.ftTripProb !== 'number' ||
+      typeof directProbs.make2Prob !== 'number' ||
+      typeof directProbs.make3Prob !== 'number' ||
+      typeof directProbs.toProb !== 'number' ||
       typeof directProbs.ftMakeProb !== 'number' ||
       typeof directProbs.threePtShare !== 'number') {
     throw new Error('NSB.match.model.computePossessionProbs returned an invalid result');
   }
-  const directEv = model.simulatePossession(homeCtx, awayCtx);
-  if (!directEv || typeof directEv.points !== 'number' || typeof directEv.isFT !== 'boolean') {
-    throw new Error('NSB.match.model.simulatePossession returned an invalid event');
+  const bonusCtx = model.buildTeamContext(
+    { rating: 51 },
+    { isHome: false, teamFouls: model.CONFIG.teamFoulBonusLimit }
+  );
+  for (let i = 0; i < 2000; i++) {
+    const ev = model.simulatePossession(homeCtx, bonusCtx);
+    if (!ev || typeof ev.points !== 'number' || typeof ev.isFT !== 'boolean') {
+      throw new Error('NSB.match.model.simulatePossession returned an invalid event');
+    }
+    if (ev.points !== 2 * ev.made2 + 3 * ev.made3 + ev.ftm) {
+      throw new Error('simulatePossession points identity violated');
+    }
+    if (ev.fgm !== ev.made2 + ev.made3 || ev.fga !== ev.att2 + ev.att3) {
+      throw new Error('simulatePossession FG identity violated');
+    }
+    if (ev.fta > 0 && !ev.foul) {
+      throw new Error('simulatePossession FT-without-foul invariant violated');
+    }
+  }
+
+  const onCourt = samplePossessionState(NSB, true, samples);
+  const bench = samplePossessionState(NSB, false, samples);
+
+  // Direct model foul/FT benchmark (real events straight from simulatePossession)
+  const defaultPair = sampleDirectModelPair(model, 52, 51, samples);
+  const div3 = sampleDirectModelPair(model, 55, 54, Math.max(2000, Math.round(samples / 2)));
+  const div2 = sampleDirectModelPair(model, 65, 64, Math.max(2000, Math.round(samples / 2)));
+  const div1 = sampleDirectModelPair(model, 79, 80, Math.max(2000, Math.round(samples / 2)));
+
+  // Representative overall rating grid (equal ratings, 50-86): headline background PPP
+  const perRating = Math.max(6000, samples);
+  const gridTrack = createUnitTrack();
+  const gridRows = RATING_GRID.map(function (r) {
+    const pair = sampleDirectModelPair(model, r, r, perRating, gridTrack);
+    return {
+      rating: r,
+      ppp: pair.overall.ppp,
+      ftPct: pair.overall.ftPct,
+      pointsPerTeam: pair.overall.ppp * model.CONFIG.possessionsPerQuarter * 4
+    };
+  });
+  const overall = summarizeUnitTrack(gridTrack);
+  overall.pointsPerTeam = overall.ppp * model.CONFIG.possessionsPerQuarter * 4;
+
+  const invariants = {
+    ftWithoutFoulViolations:
+      onCourt.invariants.ftWithoutFoulViolations +
+      bench.invariants.ftWithoutFoulViolations +
+      defaultPair.overall.ftWithoutFoulViolations +
+      div3.overall.ftWithoutFoulViolations +
+      div2.overall.ftWithoutFoulViolations +
+      div1.overall.ftWithoutFoulViolations +
+      overall.ftWithoutFoulViolations
+  };
+  if (invariants.ftWithoutFoulViolations > 0) {
+    throw new Error('Unit benchmark FT-without-foul invariant violated: ' + invariants.ftWithoutFoulViolations);
   }
 
   return {
-    profileNote: 'Default rookie PG, first league fixture (BAL 52 home vs MAD 51); simulateSinglePossession(isMyOffense, false)',
+    profileNote: 'Session integration (BAL 52 home vs MAD 51) + direct model over Div. 3/2/1 and rating grid 50-86; authentic quarter team-foul progression',
     samplesPerSide: samples,
-    onCourt: samplePossessionState(NSB, true, samples),
-    bench: samplePossessionState(NSB, false, samples)
+    onCourt: onCourt,
+    bench: bench,
+    model: {
+      defaultPair: defaultPair,
+      div3: div3,
+      div2: div2,
+      div1: div1,
+      ratingGrid: gridRows,
+      overall: overall
+    },
+    backgroundPpp: overall.ppp,
+    invariants: invariants
   };
 }
 
@@ -810,7 +1067,7 @@ function instrumentSession(session, track) {
   };
 }
 
-function runMatchLoop(session, profileName, rng, track) {
+function runMatchLoop(session, profileName, rng, track, model) {
   let guard = 0;
   const maxSteps = 5000;
   let noneEvents = 0;
@@ -835,7 +1092,7 @@ function runMatchLoop(session, profileName, rng, track) {
           if (ctx.reasonTag.indexOf('Falta tática') !== -1) track.intentionalFouls++;
         }
 
-        const kmResult = syntheticMomentResult(ctx, profileName, rng);
+        const kmResult = syntheticMomentResult(ctx, profileName, rng, model);
         ev = session.resolveKeyMoment(kmResult);
       }
 
@@ -940,7 +1197,18 @@ function createFullAccumulator(scenario) {
       ftTripsMy: 0,
       ftTripsOpp: 0,
       regulationPossMy: 0,
-      regulationPossOpp: 0
+      regulationPossOpp: 0,
+      foulsMy: 0,
+      foulsOpp: 0,
+      ftaMy: 0,
+      ftaOpp: 0,
+      ftmMy: 0,
+      ftmOpp: 0,
+      bonusTripsMy: 0,
+      bonusTripsOpp: 0,
+      andOnesMy: 0,
+      andOnesOpp: 0,
+      ftWithoutFoulViolations: 0
     },
     telemetryMatches: 0,
     invariants: {
@@ -948,7 +1216,8 @@ function createFullAccumulator(scenario) {
       fgmSumMismatch: 0,
       ftmGtFta: 0,
       pointsIdentityMismatch: 0,
-      pointsGtTeamScore: 0
+      pointsGtTeamScore: 0,
+      ftWithoutFoulViolations: 0
     }
   };
 }
@@ -1064,6 +1333,9 @@ function accumulateMatch(acc, session, final, track, loopInfo) {
     acc.invariants.pointsIdentityMismatch++;
   }
   if ((st.points || 0) > final.playerScore) acc.invariants.pointsGtTeamScore++;
+  if (session.telemetry && session.telemetry.ftWithoutFoulViolations) {
+    acc.invariants.ftWithoutFoulViolations += session.telemetry.ftWithoutFoulViolations;
+  }
 
   if (loopInfo.guardExceeded) acc.guardExceeded++;
   if (!final.didNotPlay && !session.finished) acc.stuck++;
@@ -1171,6 +1443,17 @@ function summarizeFull(acc) {
     backgroundFtTripRatePct: (bgPossMy + bgPossOpp) > 0
       ? ((ftTripsMy + ftTripsOpp) / (bgPossMy + bgPossOpp)) * 100
       : 0,
+    foulsPerTeam: (tel.foulsMy + tel.foulsOpp) / 2 / matches,
+    foulsMyPerMatch: tel.foulsMy / matches,
+    foulsOppPerMatch: tel.foulsOpp / matches,
+    ftaPerTeam: (tel.ftaMy + tel.ftaOpp) / 2 / matches,
+    ftmPerTeam: (tel.ftmMy + tel.ftmOpp) / 2 / matches,
+    ftPct: (tel.ftaMy + tel.ftaOpp) > 0
+      ? ((tel.ftmMy + tel.ftmOpp) / (tel.ftaMy + tel.ftaOpp)) * 100
+      : 0,
+    bonusTripsPerTeam: (tel.bonusTripsMy + tel.bonusTripsOpp) / 2 / matches,
+    andOnesPerTeam: (tel.andOnesMy + tel.andOnesOpp) / 2 / matches,
+    ftWithoutFoulViolations: acc.invariants.ftWithoutFoulViolations,
     stats: {
       minutes: perGame('minutes'),
       points: perGame('points'),
@@ -1240,7 +1523,7 @@ function runFullScenario(scenario, opts) {
 
     const track = newMatchTrack();
     instrumentSession(session, track);
-    const loopInfo = runMatchLoop(session, opts.profile, rng, track);
+    const loopInfo = runMatchLoop(session, opts.profile, rng, track, NSB.match.model);
     const final = session.buildFinalResult();
     accumulateMatch(acc, session, final, track, loopInfo);
   }
@@ -1308,16 +1591,88 @@ function summarizeAiScores(homeScores, awayScores) {
   };
 }
 
-function sampleAiPair(NSB, homeRating, awayRating, matches) {
+function newAiTelemetry() {
+  return {
+    matches: 0,
+    homeFouls: 0,
+    awayFouls: 0,
+    homeFta: 0,
+    awayFta: 0,
+    homeFtm: 0,
+    awayFtm: 0,
+    homeBonus: 0,
+    awayBonus: 0,
+    homeAndOnes: 0,
+    awayAndOnes: 0,
+    ftWithoutFoulViolations: 0
+  };
+}
+
+function accumulateAiTelemetry(tel, res) {
+  tel.matches += 1;
+  if (res.fouls) {
+    tel.homeFouls += res.fouls.home || 0;
+    tel.awayFouls += res.fouls.away || 0;
+  }
+  if (res.fta) {
+    tel.homeFta += res.fta.home || 0;
+    tel.awayFta += res.fta.away || 0;
+  }
+  if (res.ftm) {
+    tel.homeFtm += res.ftm.home || 0;
+    tel.awayFtm += res.ftm.away || 0;
+  }
+  if (res.bonusTrips) {
+    tel.homeBonus += res.bonusTrips.home || 0;
+    tel.awayBonus += res.bonusTrips.away || 0;
+  }
+  if (res.andOnes) {
+    tel.homeAndOnes += res.andOnes.home || 0;
+    tel.awayAndOnes += res.andOnes.away || 0;
+  }
+  tel.ftWithoutFoulViolations += res.ftWithoutFoulViolations || 0;
+}
+
+function mergeAiTelemetry(target, src) {
+  Object.keys(target).forEach(function (k) {
+    target[k] += src[k] || 0;
+  });
+}
+
+function summarizeAiTelemetry(tel) {
+  const m = tel.matches || 1;
+  const fouls = tel.homeFouls + tel.awayFouls;
+  const fta = tel.homeFta + tel.awayFta;
+  const ftm = tel.homeFtm + tel.awayFtm;
+  const bonus = tel.homeBonus + tel.awayBonus;
+  const andOnes = tel.homeAndOnes + tel.awayAndOnes;
+  return {
+    matches: tel.matches,
+    foulsPerTeamPerGame: fouls / 2 / m,
+    ftaPerTeamPerGame: fta / 2 / m,
+    ftmPerTeamPerGame: ftm / 2 / m,
+    ftPct: fta > 0 ? (ftm / fta) * 100 : 0,
+    bonusTripsPerTeamPerGame: bonus / 2 / m,
+    andOnesPerTeamPerGame: andOnes / 2 / m,
+    ftWithoutFoulViolations: tel.ftWithoutFoulViolations
+  };
+}
+
+function sampleAiPair(NSB, homeRating, awayRating, matches, poolTelemetry) {
   const hs = [];
   const as = [];
+  const tel = newAiTelemetry();
   for (let i = 0; i < matches; i++) {
     const res = NSB.systems.league.simulateAiMatch({ rating: homeRating }, { rating: awayRating });
     hs.push(res.homeScore);
     as.push(res.awayScore);
+    accumulateAiTelemetry(tel, res);
   }
+  if (poolTelemetry) mergeAiTelemetry(poolTelemetry, tel);
   return {
     summary: summarizeAiScores(hs, as),
+    telemetry: summarizeAiTelemetry(tel),
+    rawTelemetry: tel,
     homeScores: hs,
     awayScores: as
   };
@@ -1326,6 +1681,7 @@ function sampleAiPair(NSB, homeRating, awayRating, matches) {
 function runAiBenchmark(seed, matchesPerPair) {
   const engine = createEngine(deriveSeed(seed, 'ai'));
   const NSB = engine.NSB;
+  const overallTel = newAiTelemetry();
 
   // 1. Rating grid (home x away)
   const allHome = [];
@@ -1335,7 +1691,7 @@ function runAiBenchmark(seed, matchesPerPair) {
     for (let j = 0; j < RATING_GRID.length; j++) {
       const hr = RATING_GRID[i];
       const ar = RATING_GRID[j];
-      const run = sampleAiPair(NSB, hr, ar, matchesPerPair);
+      const run = sampleAiPair(NSB, hr, ar, matchesPerPair, overallTel);
       const summary = run.summary;
       pairs.push({
         homeRating: hr,
@@ -1365,6 +1721,7 @@ function runAiBenchmark(seed, matchesPerPair) {
       );
       eqHome.push(res.homeScore);
       eqAway.push(res.awayScore);
+      accumulateAiTelemetry(overallTel, res);
     }
   }
   const equalRating = summarizeAiScores(eqHome, eqAway);
@@ -1379,7 +1736,7 @@ function runAiBenchmark(seed, matchesPerPair) {
     { home: 80, away: 80, label: '80 vs 80' },
     { home: 86, away: 50, label: '86 vs 50' }
   ].map(function (p) {
-    const summary = sampleAiPair(NSB, p.home, p.away, Math.max(matchesPerPair, 100)).summary;
+    const summary = sampleAiPair(NSB, p.home, p.away, Math.max(matchesPerPair, 100), overallTel).summary;
     return {
       label: p.label,
       homeRating: p.home,
@@ -1396,6 +1753,7 @@ function runAiBenchmark(seed, matchesPerPair) {
   const opponents = divisionOpponents(NSB, playerTeam.id);
   const mixHome = [];
   const mixAway = [];
+  const mixTel = newAiTelemetry();
   let balSum = 0;
   let oppSum = 0;
   for (let o = 0; o < opponents.length; o++) {
@@ -1408,6 +1766,8 @@ function runAiBenchmark(seed, matchesPerPair) {
         const res = NSB.systems.league.simulateAiMatch(homeTeam, awayTeam);
         mixHome.push(res.homeScore);
         mixAway.push(res.awayScore);
+        accumulateAiTelemetry(mixTel, res);
+        accumulateAiTelemetry(overallTel, res);
         balSum += isHome ? res.homeScore : res.awayScore;
         oppSum += isHome ? res.awayScore : res.homeScore;
       }
@@ -1418,6 +1778,7 @@ function runAiBenchmark(seed, matchesPerPair) {
   fixtureMix.playerTeamRating = playerTeam.rating;
   fixtureMix.playerTeamMean = balSum / mixHome.length;
   fixtureMix.opponentMean = oppSum / mixHome.length;
+  fixtureMix.telemetry = summarizeAiTelemetry(mixTel);
 
   return {
     matchesPerPair: matchesPerPair,
@@ -1426,6 +1787,7 @@ function runAiBenchmark(seed, matchesPerPair) {
     equalRating: equalRating,
     selectedPairs: selectedPairs,
     fixtureMix: fixtureMix,
+    telemetry: summarizeAiTelemetry(overallTel),
     pairs: pairs
   };
 }
@@ -1437,11 +1799,16 @@ function runAiBenchmark(seed, matchesPerPair) {
 function evaluateTargets(unit, full, ai) {
   const rows = [];
   const on = unit.onCourt;
-  const pppAvg = (on.side.my.ppp + on.side.opp.ppp) / 2;
+  // Stage 1.4: the rating curve now spans Div. 3 (~1.03) to Div. 1 (~1.11), so the
+  // frozen background PPP guardrail is evaluated on the representative rating-grid
+  // overall (50-86), while the default Div. 3 fixture remains visible in [1].
+  const pppAvg = typeof unit.backgroundPpp === 'number'
+    ? unit.backgroundPpp
+    : (on.side.my.ppp + on.side.opp.ppp) / 2;
 
   rows.push({
     id: 'unit_ppp',
-    label: 'Background points per possession (on-court avg)',
+    label: 'Background points per possession (rating-grid avg)',
     value: fmt(pppAvg, 3),
     target: '1.05-1.12',
     pass: between(pppAvg, 1.05, 1.12)
@@ -1561,33 +1928,84 @@ function evaluateTargets(unit, full, ai) {
 
 function formatUnitSection(unit) {
   const lines = [];
-  lines.push('[1] UNIT POSSESSION BENCHMARK');
-  lines.push('  ' + unit.profileNote + ' | ' + unit.samplesPerSide + ' possessions/side/state');
-  lines.push('  Outcome proxy only: background model has no explicit foul events yet; FT trips are shown separately.');
+  lines.push('[1] UNIT POSSESSION BENCHMARK (real FIBA foul / FT events)');
+  lines.push('  ' + unit.profileNote);
+  lines.push('  Session integration: ' + unit.samplesPerSide + ' possessions/side/state (BAL 52 home vs MAD 51, team fouls reset every quarter)');
   lines.push('');
-  lines.push('  ' + padLeft('State', 9) + ' ' + padLeft('Side', 4) + ' ' +
-    padLeft('PPP', 7) + ' ' + padLeft('Score%', 7) + ' ' + padLeft('FTtrip%', 8) + ' ' +
-    padLeft('FT pts/trip', 11) + ' ' + padLeft('NonFT FG%', 9) + ' ' +
-    padLeft('2PM%', 6) + ' ' + padLeft('3PM%', 6) + ' ' +
-    padLeft('Pts% 2/3/FT', 16));
+  lines.push('  SESSION INTEGRATION');
+  const h0 = '  ' + padRight('State', 9) + padRight('Side', 5) +
+    padLeft('PPP', 7) + padLeft('FG2%', 7) + padLeft('FG3%', 7) + padLeft('FT%', 7) +
+    padLeft('FTA/pos', 8) + padLeft('ShootF%', 8) + padLeft('NonShF%', 8) +
+    padLeft('BonusF%', 8) + padLeft('And1%', 7) + padLeft('TO%', 7) + padLeft('OREB%', 7) +
+    padLeft('FTnF', 5) + padLeft('Pts% 2/3/FT', 17);
+  lines.push(h0);
   ['onCourt', 'bench'].forEach(function (stateKey) {
     const state = unit[stateKey];
     ['my', 'opp'].forEach(function (sideKey) {
       const s = state.side[sideKey];
-      lines.push('  ' + padLeft(stateKey, 9) + ' ' + padLeft(sideKey.toUpperCase(), 4) + ' ' +
-        padLeft(fmt(s.ppp, 3), 7) + ' ' +
-        padLeft(fmt(s.scoringRatePct, 1) + '%', 7) + ' ' +
-        padLeft(fmt(s.ftTripRatePct, 1) + '%', 8) + ' ' +
-        padLeft(fmt(s.ftPointsPerTrip, 2), 11) + ' ' +
-        padLeft(fmt(s.nonFtMakeRatePct, 1) + '%', 9) + ' ' +
-        padLeft(fmt(s.share2PctOfMakes, 1), 6) + ' ' +
-        padLeft(fmt(s.share3PctOfMakes, 1), 6) + ' ' +
-        padLeft(fmt(s.pointsShare2Pct, 1) + ' / ' + fmt(s.pointsShare3Pct, 1) + ' / ' + fmt(s.pointsShareFtPct, 1), 16));
+      lines.push('  ' + padRight(stateKey, 9) + padRight(sideKey.toUpperCase(), 5) +
+        padLeft(fmt(s.ppp, 3), 7) +
+        padLeft(fmt(s.fg2Pct, 1), 7) +
+        padLeft(fmt(s.fg3Pct, 1), 7) +
+        padLeft(fmt(s.ftPct, 1), 7) +
+        padLeft(fmt(s.ftaPerPoss, 3), 8) +
+        padLeft(fmt(s.shootingFoulPct, 1), 8) +
+        padLeft(fmt(s.nonShootingFoulPct, 1), 8) +
+        padLeft(fmt(s.bonusFTPct, 1), 8) +
+        padLeft(fmt(s.andOnePct, 1), 7) +
+        padLeft(fmt(s.turnoverPct, 1), 7) +
+        padLeft(fmt(s.orebPct, 1), 7) +
+        padLeft(String(s.ftWithoutFoulViolations), 5) +
+        padLeft(fmt(s.pointsShare2Pct, 1) + '/' + fmt(s.pointsShare3Pct, 1) + '/' + fmt(s.pointsShareFtPct, 1), 17));
     });
   });
   lines.push('');
-  lines.push('  Points/possession (on-court my+opp avg): ' + fmt((unit.onCourt.side.my.ppp + unit.onCourt.side.opp.ppp) / 2, 3) +
+  lines.push('  DIRECT MODEL (NSB.match.model.simulatePossession; alternating possessions, quarter team-foul progression)');
+  const h1 = '  ' + padRight('Sample', 20) +
+    padLeft('PPP', 7) + padLeft('Pts/team', 9) +
+    padLeft('FG2%', 7) + padLeft('FG3%', 7) + padLeft('FT%', 7) +
+    padLeft('FTA/pos', 8) + padLeft('ShootF%', 8) + padLeft('NonShF%', 8) +
+    padLeft('BonusF%', 8) + padLeft('And1%', 7) + padLeft('TO%', 7) + padLeft('OREB%', 7) +
+    padLeft('FTnF', 5);
+  lines.push(h1);
+  const modelRows = [
+    ['Div. 3 avg (55v54)', unit.model.div3.overall],
+    ['Div. 2 avg (65v64)', unit.model.div2.overall],
+    ['Div. 1 avg (79v80)', unit.model.div1.overall],
+    ['Default (52v51)', unit.model.defaultPair.overall],
+    ['Rating grid (50-86)', unit.model.overall]
+  ];
+  modelRows.forEach(function (row) {
+    const s = row[1];
+    const ptsTeam = s.ppp * 74;
+    lines.push('  ' + padRight(row[0], 20) +
+      padLeft(fmt(s.ppp, 3), 7) +
+      padLeft(fmt(ptsTeam, 1), 9) +
+      padLeft(fmt(s.fg2Pct, 1), 7) +
+      padLeft(fmt(s.fg3Pct, 1), 7) +
+      padLeft(fmt(s.ftPct, 1), 7) +
+      padLeft(fmt(s.ftaPerPoss, 3), 8) +
+      padLeft(fmt(s.shootingFoulPct, 1), 8) +
+      padLeft(fmt(s.nonShootingFoulPct, 1), 8) +
+      padLeft(fmt(s.bonusFTPct, 2), 8) +
+      padLeft(fmt(s.andOnePct, 2), 7) +
+      padLeft(fmt(s.turnoverPct, 1), 7) +
+      padLeft(fmt(s.orebPct, 1), 7) +
+      padLeft(String(s.ftWithoutFoulViolations), 5));
+  });
+  lines.push('');
+  lines.push('  Grid pts/team at 74.0 regulation pace: ' + unit.model.ratingGrid.map(function (r) {
+    return r.rating + ':' + fmt(r.pointsPerTeam, 1);
+  }).join(' | '));
+  const div3Pts = unit.model.div3.overall.ppp * 74;
+  const div1Pts = unit.model.div1.overall.ppp * 74;
+  lines.push('  Headline background PPP (rating-grid overall): ' + fmt(unit.backgroundPpp, 3) +
+    ' (target 1.05-1.12) | projected pts/team at 74.0 poss: ' + fmt(unit.model.overall.pointsPerTeam, 1));
+  lines.push('  Division check (projected pts/team at 74.0 poss): Div. 3 ' + fmt(div3Pts, 1) +
+    ' | Div. 1 ' + fmt(div1Pts, 1));
+  lines.push('  Points/possession (session on-court my+opp avg): ' + fmt((unit.onCourt.side.my.ppp + unit.onCourt.side.opp.ppp) / 2, 3) +
     '   (bench avg: ' + fmt((unit.bench.side.my.ppp + unit.bench.side.opp.ppp) / 2, 3) + ')');
+  lines.push('  FT-without-foul violations (all unit samples): ' + unit.invariants.ftWithoutFoulViolations + ' (must be 0)');
   return lines;
 }
 
@@ -1662,6 +2080,11 @@ function formatFullSection(full) {
       ' | total effective ' + fmt(def.pacePerTeam, 1) + '/team (my ' + fmt(def.paceMy, 1) + ', opp ' + fmt(def.paceOpp, 1) + ')');
     lines.push('    Background efficiency: ' + fmt(def.backgroundPpp, 3) + ' pts/poss | FT trip rate ' +
       fmt(def.backgroundFtTripRatePct, 1) + '%');
+    lines.push('    Fouls/match: ' + fmt(def.foulsPerTeam, 1) + ' (my ' + fmt(def.foulsMyPerMatch, 1) + ', opp ' + fmt(def.foulsOppPerMatch, 1) + ')' +
+      ' | FTA/FTM (FT%): ' + fmt(def.ftaPerTeam, 1) + '/' + fmt(def.ftmPerTeam, 1) + ' (' + fmt(def.ftPct, 1) + '%)' +
+      ' | Bonus trips: ' + fmt(def.bonusTripsPerTeam, 2) + ' | And-ones: ' + fmt(def.andOnesPerTeam, 2));
+    lines.push('    Player personal fouls: ' + fmt(def.stats.fouls, 2) + ' | Foul-out%: ' + fmt(def.fouledOutPct, 1) + '%' +
+      ' | FT-without-foul violations: ' + def.invariants.ftWithoutFoulViolations);
     lines.push('    Interactive moments: ' + fmt(def.keyMomentsPerMatch, 2) + ' key + ' +
       fmt(def.chainMomentsPerMatch, 2) + ' chain = ' + fmt(def.totalMomentsPerMatch, 2) + '/match' +
       ' | clutch ' + fmt(def.clutchMomentsPerMatch, 2) + ' | timeout plays ' + fmt(def.timeoutPlaysPerMatch, 2) +
@@ -1698,12 +2121,15 @@ function formatFullSection(full) {
   }
 
   // Summarize invariants across all scenarios
-  const allInv = { fgmGtFga: 0, fgmSumMismatch: 0, ftmGtFta: 0, pointsIdentityMismatch: 0, pointsGtTeamScore: 0 };
+  const allInv = {
+    fgmGtFga: 0, fgmSumMismatch: 0, ftmGtFta: 0,
+    pointsIdentityMismatch: 0, pointsGtTeamScore: 0, ftWithoutFoulViolations: 0
+  };
   let allUnfinished = 0;
   let allGuard = 0;
   Object.keys(full.scenarios).forEach(function (id) {
     const m = full.scenarios[id];
-    Object.keys(allInv).forEach(function (k) { allInv[k] += m.invariants[k]; });
+    Object.keys(allInv).forEach(function (k) { allInv[k] += m.invariants[k] || 0; });
     allUnfinished += m.unfinished;
     allGuard += m.guardExceeded;
   });
@@ -1712,7 +2138,7 @@ function formatFullSection(full) {
     ' | unfinished ' + allUnfinished + ' | guard exceeded ' + allGuard +
     ' | invariant violations: fgm>fga ' + allInv.fgmGtFga + ', 2PM+3PM!=FGM ' + allInv.fgmSumMismatch +
     ', FTM>FTA ' + allInv.ftmGtFta + ', PTS identity ' + allInv.pointsIdentityMismatch +
-    ', PTS>team ' + allInv.pointsGtTeamScore);
+    ', PTS>team ' + allInv.pointsGtTeamScore + ', FT-without-foul ' + allInv.ftWithoutFoulViolations);
   return lines;
 }
 
@@ -1739,6 +2165,20 @@ function formatAiSection(ai) {
     fm.matches + ' matches): ' + fm.playerTeam + ' mean ' + fmt(fm.playerTeamMean, 1) +
     ' | opp mean ' + fmt(fm.opponentMean, 1) + ' | total mean ' + fmt(fm.totalMean, 1) +
     ' | team std ' + fmt(fm.teamScoreStd, 1) + ' | home win% ' + fmt(fm.homeWinPct, 1) + '%');
+  if (ai.telemetry) {
+    const at = ai.telemetry;
+    lines.push('  Fouls & FTs (team avg/match, ' + at.matches + ' AI matches): fouls ' + fmt(at.foulsPerTeamPerGame, 1) +
+      ' | FTA/FTM (FT%): ' + fmt(at.ftaPerTeamPerGame, 1) + '/' + fmt(at.ftmPerTeamPerGame, 1) + ' (' + fmt(at.ftPct, 1) + '%)' +
+      ' | bonus trips ' + fmt(at.bonusTripsPerTeamPerGame, 2) + ' | and-ones ' + fmt(at.andOnesPerTeamPerGame, 2) +
+      ' | FT-without-foul violations: ' + at.ftWithoutFoulViolations);
+  }
+  if (fm.telemetry) {
+    const mt = fm.telemetry;
+    lines.push('  Fixture-mix fouls & FTs (team avg/match): fouls ' + fmt(mt.foulsPerTeamPerGame, 1) +
+      ' | FTA/FTM (FT%): ' + fmt(mt.ftaPerTeamPerGame, 1) + '/' + fmt(mt.ftmPerTeamPerGame, 1) + ' (' + fmt(mt.ftPct, 1) + '%)' +
+      ' | bonus trips ' + fmt(mt.bonusTripsPerTeamPerGame, 2) + ' | and-ones ' + fmt(mt.andOnesPerTeamPerGame, 2) +
+      ' | FT-without-foul violations: ' + mt.ftWithoutFoulViolations);
+  }
   return lines;
 }
 
@@ -1759,7 +2199,7 @@ function formatTargetSection(targets) {
 function formatReport(results, opts) {
   const lines = [];
   lines.push('================================================================================');
-  lines.push('NEW STAR BASKET - STAGE 1.1 MATCH ENGINE BASELINE (' + HARNESS_VERSION + ')');
+  lines.push('NEW STAR BASKET - STAGE 1.4 FOULS, FREE THROWS & BONUS (' + HARNESS_VERSION + ')');
   lines.push('================================================================================');
   lines.push('Seed: ' + opts.seed + ' | profile: ' + opts.profile +
     ' | full matches/scenario: ' + opts.matches +

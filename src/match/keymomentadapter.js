@@ -224,6 +224,8 @@
         clutch: Boolean(context.clutch),
         fromSteal: Boolean(context.fromSteal),
         difficulty: context.difficulty || 2,
+        teamFoulsMy: context.teamFoulsMy || 0,
+        inBonus: Boolean(context.inBonus),
         situationParams: sitParams,
         situationLabel: badgeLabel,
         actionBtn: containerEl.querySelector('#km-def-action-btn'),

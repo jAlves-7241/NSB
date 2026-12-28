@@ -99,6 +99,12 @@
     }
 
     if (success) {
+      if (wasAndOne) {
+        base.andOne = true;
+        base.drawnFoul = true;
+        base.fta = 1;
+        base.ftm = 1;
+      }
       var perf = quality === 'perfect' ? 0.3 : 0;
       var bankTag = wasBank ? ' COM TABELA!' : '';
       var andOneTag = wasAndOne ? ' + FALTA (AND-ONE)!' : '';

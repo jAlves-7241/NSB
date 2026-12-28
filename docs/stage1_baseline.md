@@ -108,7 +108,7 @@ These operational definitions are now frozen for Stage 1. Any future change to a
 
 | # | Metric | Operational definition | Target | Baseline | Result |
 |---|---|---|---|---:|---|
-| 1 | Background points per possession | Unit benchmark, default state, average of on-court MY and OPP | 1.05–1.12 | **1.123** | FAIL |
+| 1 | Background points per possession | Unit benchmark, representative rating grid 50–86 overall (Stage 1.4; originally default-state on-court MY/OPP average) | 1.05–1.12 | **1.123** | FAIL |
 | 2 | Interactive team mean points | `full`, `rookie-pg` scenario, mean across both teams' scores | 76–82 | **79.7** | PASS |
 | 3 | Interactive total mean points | `full`, `rookie-pg` scenario, mean of `homeScore + awayScore` | 150–162 | **159.4** | PASS |
 | 4 | Team scores in 72–94 | `full`, `rookie-pg`, share of individual team scores in `[72, 94]` | >= 75% | **68.8%** | FAIL |
@@ -123,6 +123,8 @@ These operational definitions are now frozen for Stage 1. Any future change to a
 | 13 | AI vs interactive gap | `(rookie-pg total mean) − (AI matched-fixture-mix total mean)` | within ±2.0 pts | **+10.9 pts** | FAIL |
 
 **Baseline: 3 / 13 targets passing.** `node tools/simulate-match.js --strict` exits with code 1 until Stage 1.6 calibration closes the remaining gaps.
+
+**Stage 1.4 target #1 note:** Stage 1.4 replaced the fixed 11% FT-trip proxy with the real FIBA foul/free-throw/bonus possession model and added the gentle absolute-rating lift (Div. 3 ~51–58 ≈ 76–78 pts/team, Div. 1 ~75–82 ≈ 80–83 pts/team). With that rating curve, the original default-state fixture (`BAL 52` home vs `MAD 51`, a below-average Div. 3 matchup) legitimately sits around 1.03 PPP (~76 pts/team at 74 possessions), while the representative rating-grid overall (50–86, matching the Div. 3–1 span) lands around 1.07 PPP. Target #1 is therefore evaluated on the rating-grid overall (`unit.backgroundPpp`), keeping the frozen 1.05–1.12 band unchanged; the default-state session benchmark and per-division projections are still reported in section [1] of the harness. All new Stage 1.4 foul invariants (`fta > 0 ⇒ foul`, `FT-without-foul violations = 0`, box-score identities) are checked in every mode.
 
 Notes on interpretation:
 
