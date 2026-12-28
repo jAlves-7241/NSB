@@ -93,12 +93,13 @@
   }
 
   function simulateAiMatch(homeTeam, awayTeam) {
-    var homeBase = 71 + (homeTeam.rating - 50) * 0.52 + 3;
-    var awayBase = 71 + (awayTeam.rating - 50) * 0.52;
-    var hs = Math.round(homeBase + (Math.random() * 20 - 10));
-    var as = Math.round(awayBase + (Math.random() * 20 - 10));
-    if (hs === as) hs += (Math.random() > 0.5 ? 2 : -2);
-    return { homeScore: Math.max(56, hs), awayScore: Math.max(56, as) };
+    var sim = NSB.match.model.simulateGame(homeTeam, awayTeam);
+    return {
+      homeScore: sim.homeScore,
+      awayScore: sim.awayScore,
+      quarterScores: sim.quarterScores,
+      wentToOvertime: sim.wentToOvertime
+    };
   }
 
   function createLeagueState(div, seasonNumber, excludeScorerTeamId, divIndex) {

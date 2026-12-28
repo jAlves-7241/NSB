@@ -138,7 +138,7 @@
 
     /**
      * Selects a specific Situation from NSB.match.PLAY_CATALOG tailored to the player's
-     * position, trained skills, posture, halftime tactic, and anti-repeat history.
+     * position, trained skills, posture, and anti-repeat history.
      */
     selectSituation: function (session, overrides) {
       overrides = overrides || {};
@@ -213,10 +213,6 @@
           if (sit.category === 'scoring3' || sit.category === 'scoring2' || sit.category === 'slashing') w *= 1.40;
           if (sit.category === 'playmaking') w *= 0.68;
         }
-
-        if (session.halftimeTactic === 'defense' && sit.category === 'defense') w *= 1.55;
-        if (session.halftimeTactic === 'pace' && (sit.category === 'transition' || sit.category === 'slashing')) w *= 1.45;
-        if (session.halftimeTactic === 'teamplay' && sit.category === 'playmaking') w *= 1.50;
 
         // 4. Anti-repeat variety memory
         for (var r = 0; r < Math.min(recent.length, 3); r++) {

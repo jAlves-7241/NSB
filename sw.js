@@ -2,7 +2,7 @@
    New Star Basket — Service Worker (Offline PWA Support)
    ========================================================================== */
 
-var CACHE_VERSION = 'nsb-pwa-v4';
+var CACHE_VERSION = 'nsb-pwa-v5';
 var FONT_CACHE = 'nsb-fonts-v1';
 
 var APP_ASSETS = [
@@ -25,6 +25,7 @@ var APP_ASSETS = [
   './src/core/storage.js',
   './src/core/gamestate.js',
   './src/core/statestore.js',
+  './src/match/matchmodel.js',
   './src/systems/leaguesystem.js',
   './src/systems/calendarsystem.js',
   './src/systems/careersystem.js',

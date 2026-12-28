@@ -50,6 +50,7 @@ const LOAD_FILES = [
   'src/data/sponsors.js',
   'src/data/events.js',
   'src/core/gamestate.js',
+  'src/match/matchmodel.js',
   'src/systems/leaguesystem.js',
   'src/systems/calendarsystem.js',
   'src/match/playcatalog.js',
@@ -289,6 +290,9 @@ function createEngine(seed) {
     vm.runInContext(code, sandbox, { filename: rel });
   }
 
+  if (!sandbox.NSB.match || !sandbox.NSB.match.model || typeof sandbox.NSB.match.model.simulateGame !== 'function') {
+    throw new Error('NSB.match.model is not loaded (src/match/matchmodel.js is needed by the match harness)');
+  }
   if (!sandbox.NSB.systems.league || typeof sandbox.NSB.systems.league.simulateAiMatch !== 'function') {
     throw new Error('NSB.systems.league.simulateAiMatch is not exposed (needed by AI quick-sim harness)');
   }
@@ -704,6 +708,24 @@ function samplePossessionState(NSB, onCourt, samples) {
 function runUnitBenchmark(seed, samples) {
   const engine = createEngine(deriveSeed(seed, 'unit'));
   const NSB = engine.NSB;
+  const model = NSB.match.model;
+
+  // Direct shared-model verification (session.simulateSinglePossession also delegates here)
+  const homeCtx = model.buildTeamContext({ rating: 52 }, { isHome: true });
+  const awayCtx = model.buildTeamContext({ rating: 51 }, { isHome: false });
+  const directProbs = model.computePossessionProbs(homeCtx, awayCtx);
+  if (!directProbs ||
+      typeof directProbs.scoreProb !== 'number' ||
+      typeof directProbs.ftTripProb !== 'number' ||
+      typeof directProbs.ftMakeProb !== 'number' ||
+      typeof directProbs.threePtShare !== 'number') {
+    throw new Error('NSB.match.model.computePossessionProbs returned an invalid result');
+  }
+  const directEv = model.simulatePossession(homeCtx, awayCtx);
+  if (!directEv || typeof directEv.points !== 'number' || typeof directEv.isFT !== 'boolean') {
+    throw new Error('NSB.match.model.simulatePossession returned an invalid event');
+  }
+
   return {
     profileNote: 'Default rookie PG, first league fixture (BAL 52 home vs MAD 51); simulateSinglePossession(isMyOffense, false)',
     samplesPerSide: samples,
@@ -818,7 +840,7 @@ function runMatchLoop(session, profileName, rng, track) {
 
       if (ev && ev.event === 'halftime') {
         track.halfTimes++;
-        session.resumeFromHalftime(null);
+        session.resumeFromHalftime();
       }
       // 'finished' exits via the loop condition; 'resumed'/'tick' continue.
       continue;
@@ -826,7 +848,7 @@ function runMatchLoop(session, profileName, rng, track) {
 
     if (res.event === 'halftime') {
       track.halfTimes++;
-      session.resumeFromHalftime(null);
+      session.resumeFromHalftime();
       continue;
     }
 

@@ -28,9 +28,6 @@
         if (k === 'shoot3' || k === 'shoot2' || k === 'drive' || k === 'triple_threat') w *= 1.32;
         if (k === 'pass') w *= 0.72;
       }
-      if (opts.halftimeTactic === 'defense' && k === 'defense') w *= 1.45;
-      if (opts.halftimeTactic === 'pace' && (k === 'fastbreak' || k === 'open_layup' || k === 'drive')) w *= 1.35;
-      if (opts.halftimeTactic === 'teamplay' && (k === 'pass' || k === 'pick_and_roll' || k === 'read_react')) w *= 1.40;
       if (opts.onlyOffense && k === 'defense') w = 0;
       if (opts.onlyDefense && k !== 'defense') w = 0;
       adjusted[k] = Math.max(0, w);
@@ -215,7 +212,6 @@
       benchMinutesConsecutive: 0,
       playmakingBuff: 0, // boosts teammates' scoring on simulated possessions!
       defenseBuff: 0,    // suppresses opponent scoring on simulated possessions!
-      halftimeTactic: null,
       paused: false,
       halftimeShown: false,
       finished: false,
@@ -485,85 +481,40 @@
       },
 
       /**
-       * Computes offensive scoring probabilities per possession for both teams.
+       * Builds shared-model team contexts and scoring probabilities for both teams.
        * When the player is ON COURT, their OVR, live rating, assists (playmaking), and defense
        * exert STRONG, realistic influence on every simulated possession!
        */
       computePossessionProbs: function () {
-        var teamEdge = (this.playerTeam.rating - this.oppTeam.rating) * 0.0055;
-        var homeEdge = this.playerIsHome ? 0.012 : -0.012;
-
-        // Base ~0.48 per possession => ~1.09 pts/poss => ~80 pts across 74 possessions
-        var myProb = 0.478 + teamEdge + homeEdge;
-        var oppProb = 0.478 - teamEdge - homeEdge;
-
-        // Halftime tactical choice
-        if (this.halftimeTactic === 'defense') {
-          oppProb -= 0.028;
-          myProb -= 0.008;
-        } else if (this.halftimeTactic === 'pace') {
-          myProb += 0.018;
-          oppProb += 0.014;
-        } else if (this.halftimeTactic === 'teamplay') {
-          myProb += 0.024;
-        }
-
-        // STRONG On-Court Player Impact!
-        if (this.onCourt) {
-          // 1. Player OVR vs Team Rating (Playing well neutralizes negative OVR drag!)
-          var rawOvrLift = clamp((this.playerOvr - this.playerTeam.rating) * 0.0042, -0.065, 0.065);
-          var ovrLift = rawOvrLift;
-          if (rawOvrLift > 0 && this.rating < 5.6) {
-            ovrLift = rawOvrLift * 0.25;
-          } else if (rawOvrLift < 0 && this.rating >= 6.2) {
-            var overperform = clamp((this.rating - 6.0) / 1.5, 0, 1);
-            ovrLift = rawOvrLift * (1 - overperform * 0.88);
-          }
-          myProb += ovrLift;
-          oppProb -= ovrLift * 0.70;
-
-          // 2. Live In-Game Performance / Rating Swing (HIGH RELEVANCE — both positive & negative!)
-          var perfDelta = clamp(this.rating - 6.0, -3.0, 4.0);
-          var negBoost = perfDelta < 0 ? 1.45 : 1.0;
-          myProb += perfDelta * 0.017 * negBoost;
-          oppProb -= perfDelta * 0.015 * negBoost;
-
-          // 3. Playmaking Buff (Assists elevate teammates!) & Defensive Lockdown Buff
-          myProb += this.playmakingBuff;
-          oppProb -= this.defenseBuff;
-
-          // 4. Work Rate & Offensive Posture
-          if (this.workRate === 'hard') {
-            myProb += 0.012;
-            oppProb -= 0.012;
-          } else if (this.workRate === 'easy') {
-            myProb -= 0.012;
-            oppProb += 0.010;
-          }
-
-          if (this.posture === 'collective') {
-            myProb += 0.015;
-          } else if (this.posture === 'star' && this.rating < 5.7) {
-            myProb -= 0.022; // Hero-ball penalty when cold!
-          }
-
-          // 5. Fatigue & accumulated load penalties
-          if (this.energy < 20) {
-            myProb -= 0.038;
-            oppProb += 0.038;
-          } else if (this.energy < 35) {
-            myProb -= 0.015;
-            oppProb += 0.015;
-          }
-          if ((this.fatigueLoad || 0) >= 75) {
-            myProb -= 0.012;
-            oppProb += 0.012;
-          }
-        }
-
+        var model = NSB.match.model;
+        var playerMod = model.computePlayerModifiers({
+          onCourt: this.onCourt,
+          playerOvr: this.playerOvr,
+          teamRating: this.playerTeam.rating,
+          rating: this.rating,
+          playmakingBuff: this.playmakingBuff,
+          defenseBuff: this.defenseBuff,
+          workRate: this.workRate,
+          posture: this.posture,
+          energy: this.energy,
+          fatigueLoad: this.fatigueLoad
+        });
+        var myCtx = model.buildTeamContext(this.playerTeam, {
+          isHome: this.playerIsHome,
+          playerMod: playerMod
+        });
+        var oppCtx = model.buildTeamContext(this.oppTeam, {
+          isHome: !this.playerIsHome
+        });
+        var myProbs = model.computePossessionProbs(myCtx, oppCtx);
+        var oppProbs = model.computePossessionProbs(oppCtx, myCtx);
         return {
-          myProb: clamp(myProb, 0.28, 0.72),
-          oppProb: clamp(oppProb, 0.26, 0.70)
+          myProb: myProbs.scoreProb,
+          oppProb: oppProbs.scoreProb,
+          myProbs: myProbs,
+          oppProbs: oppProbs,
+          myCtx: myCtx,
+          oppCtx: oppCtx
         };
       },
 
@@ -573,19 +524,11 @@
        */
       simulateSinglePossession: function (isMyOffense, allowHybridStats) {
         var probs = this.computePossessionProbs();
-        var prob = isMyOffense ? probs.myProb : probs.oppProb;
-        var scored = 0;
-        var isFT = false;
-
-        if (Math.random() < 0.11) {
-          // Free throw trip (~11% of possessions)
-          isFT = true;
-          var ftMakeProb = clamp(0.68 + (isMyOffense ? (this.playerTeam.rating - 60) : (this.oppTeam.rating - 60)) * 0.003, 0.58, 0.86);
-          if (Math.random() < ftMakeProb) scored += 1;
-          if (Math.random() < ftMakeProb) scored += 1;
-        } else if (Math.random() < prob) {
-          scored = Math.random() < 0.30 ? 3 : 2;
-        }
+        var offCtx = isMyOffense ? probs.myCtx : probs.oppCtx;
+        var defCtx = isMyOffense ? probs.oppCtx : probs.myCtx;
+        var ev = NSB.match.model.simulatePossession(offCtx, defCtx);
+        var scored = ev.points;
+        var isFT = ev.isFT;
 
         if (scored > 0) {
           this.addPoints(isMyOffense, scored);
@@ -660,7 +603,7 @@
           }
         }
 
-        return { scored: scored, isFT: isFT, note: note };
+        return { scored: scored, isFT: isFT, note: note, event: ev };
       },
 
       /**
@@ -804,7 +747,6 @@
 
           var drainPerMin = (this.energyParams && this.energyParams.drainRates[this.workRate]) ||
             (this.workRate === 'hard' ? 2.50 : (this.workRate === 'easy' ? 1.35 : 1.95));
-          if (this.halftimeTactic === 'pace') drainPerMin *= 1.15;
           this.energy = clamp(this.energy - drainPerMin * stepMin * this.physFactor, 5, 100);
         } else {
           // Active energy recovery while resting on the bench — sitting 2+ mins cools down Hot Hand!
@@ -894,8 +836,7 @@
             alloc = pickWeightedMoment(this.posWeights, {
               allowFreeThrow: true,
               ftProb: this.clutchMode ? 0.14 : 0.08,
-              posture: this.posture,
-              halftimeTactic: this.halftimeTactic
+              posture: this.posture
             });
           }
 
@@ -1042,8 +983,7 @@
         return { event: 'finished', result: this.buildFinalResult() };
       },
 
-      resumeFromHalftime: function (tacticChoice) {
-        this.halftimeTactic = tacticChoice || null;
+      resumeFromHalftime: function () {
         this.quarter = 3;
         this.clockSec = 600;
         this.clock = '10:00';
@@ -1058,15 +998,7 @@
         this.onFire = false;
         this.hotStreak = Math.min(1, this.hotStreak);
         this.paused = false;
-
-        var tacticMsg = tacticChoice === 'defense'
-          ? '🛡️ Ajuste de intervalo: Pressão Defensiva (-eficácia rival)!'
-          : (tacticChoice === 'pace'
-            ? '⚡ Ajuste de intervalo: Acelerar Ritmo (+transições e contra-ataques)!'
-            : (tacticChoice === 'teamplay'
-              ? '🤝 Ajuste de intervalo: Jogo Coletivo (+eficácia da equipa e passes)!'
-              : 'Início do 3.º Quarto! (+' + actualHtGain + '% Energia recuperada no intervalo)'));
-        this.addLog(tacticMsg, 'highlight');
+        this.addLog('Início do 3.º Quarto! (+' + actualHtGain + '% Energia recuperada no intervalo)', 'highlight');
         this.evaluateCoachRotation();
       },
 

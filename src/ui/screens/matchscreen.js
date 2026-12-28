@@ -324,10 +324,8 @@
                 '<div style="font-size:11.5px;font-weight:700;text-align:center;margin-bottom:8px;">' +
                   '1.ª Parte: ' + s.stats.minutes + ' min · ' + s.stats.points + ' PTS · ' + s.stats.assists + ' AST · +/- ' + pmText + ' (+' + ((s.energyParams && s.energyParams.halftimeRec) || 3) + '% Energia máx.)' +
                 '</div>' +
-                '<div class="tactic-choice-grid">' +
-                  '<button class="btn btn-dark btn-sm" data-ht-tactic="defense">🛡️ FECHAR DEFESA<br/><small>-Eficácia Rival</small></button>' +
-                  '<button class="btn btn-primary btn-sm" data-ht-tactic="pace">⚡ ACELERAR RITMO<br/><small>+Contra-Ataques</small></button>' +
-                  '<button class="btn btn-green btn-sm" data-ht-tactic="teamplay">🤝 JOGO COLETIVO<br/><small>+Passes & Equipa</small></button>' +
+                '<div style="text-align:center;">' +
+                  '<button class="btn btn-primary btn-sm" data-ht-continue>CONTINUAR 3.º QUARTO →</button>' +
                 '</div>' +
               '</div>';
             halftimeSlotEl.style.display = '';
@@ -476,11 +474,10 @@
 
       // Event delegation for halftime & timeout choice buttons
       halftimeSlotEl.addEventListener('click', function (e) {
-        var btn = e.target.closest('[data-ht-tactic]');
+        var btn = e.target.closest('[data-ht-continue]');
         if (!btn || !session) return;
-        var tactic = btn.getAttribute('data-ht-tactic');
         isHalftimePause = false;
-        session.resumeFromHalftime(tactic);
+        session.resumeFromHalftime();
         if (NSB.core.audio) NSB.core.audio.click();
         paint();
         restartLoop();
