@@ -216,7 +216,10 @@
         bonusTripsOpp: 0,
         andOnesMy: 0,
         andOnesOpp: 0,
-        ftWithoutFoulViolations: 0
+        ftWithoutFoulViolations: 0,
+        playerBgPts: 0,
+        playerKmPts: 0,
+        teamFgmMy: 0
       },
 
       // Rotation & On-Court state
@@ -570,10 +573,73 @@
       },
 
       /**
-       * Simulates a single background possession for one team (and realistic hybrid secondary stats
-       * when the player is onCourt, strictly scaled by the player's actual Key Moment efficiency!).
+       * Player context consumed by the pure event-driven attribution step
+       * (NSB.match.model.attributePossession). Stage 1.5.
        */
-      simulateSinglePossession: function (isMyOffense, allowHybridStats) {
+      buildAttributionContext: function () {
+        var sk = this.playerSkills || {};
+        return {
+          position: this.playerPosition,
+          roleId: this.role ? this.role.id : 'sixth_man',
+          garbageTimeOnly: Boolean(this.role && this.role.garbageTimeOnly),
+          usageRate: (this.role && this.role.usageRate) || 0.24,
+          posture: this.posture,
+          workRate: this.workRate,
+          skills: {
+            shooting2: sk.shooting2 || 0,
+            shooting3: sk.shooting3 || 0,
+            passing: sk.passing || 0,
+            dribbling: sk.dribbling || 0,
+            defense: sk.defense || 0,
+            speed: typeof sk.speed === 'number' ? sk.speed : 30
+          },
+          playerOvr: this.playerOvr,
+          oppRating: this.oppTeam.rating,
+          teamRating: this.playerTeam.rating,
+          teamChem: this.teamChem,
+          onFire: Boolean(this.onFire),
+          rating: this.rating,
+          momentsTotal: this.stats.momentsTotal,
+          momentsWon: this.stats.momentsWon
+        };
+      },
+
+      /**
+       * Applies a box-score attribution delta produced by attributePossession.
+       * Points only mirror team points already generated on that possession.
+       */
+      applyAttribution: function (attr) {
+        if (!attr) return;
+        var s = this.stats;
+        var pts = attr.points || 0;
+        s.points += pts;
+        s.fgm += attr.fgm || 0;
+        s.fga += attr.fga || 0;
+        s.made2 += attr.made2 || 0;
+        s.made3 += attr.made3 || 0;
+        s.att3 += attr.att3 || 0;
+        s.ftm += attr.ftm || 0;
+        s.fta += attr.fta || 0;
+        s.assists += attr.assists || 0;
+        s.rebounds += attr.rebounds || 0;
+        s.steals += attr.steals || 0;
+        s.blocks += attr.blocks || 0;
+        s.turnovers += attr.turnovers || 0;
+        if (attr.playmakingBuffDelta) {
+          this.playmakingBuff = clamp(this.playmakingBuff + attr.playmakingBuffDelta, 0, 0.075);
+        }
+        if (pts > 0) {
+          this.telemetry.playerBgPts += pts;
+          if (this.clutchMode) s.clutchPoints += pts;
+        }
+      },
+
+      /**
+       * Simulates a single background possession for one team and, while the
+       * player is on court (including Clutch Time), attributes every possession
+       * event via the pure event-driven model (`allowAttribution !== false`).
+       */
+      simulateSinglePossession: function (isMyOffense, allowAttribution) {
         var probs = this.computePossessionProbs();
         var offCtx = isMyOffense ? probs.myCtx : probs.oppCtx;
         var defCtx = isMyOffense ? probs.oppCtx : probs.myCtx;
@@ -655,90 +721,15 @@
           }
         }
 
-        // Hybrid Secondary Stats while ON COURT (strictly gated by real performance!)
+        // Stage 1.5 — Event-driven player attribution while ON COURT (including Clutch Time).
+        // Every background possession event is consumed by the pure attribution model;
+        // player points ONLY mirror team points already generated on this possession.
         var note = null;
-        if (allowHybridStats && this.onCourt && !this.clutchMode) {
-          var realEff = this.stats.momentsTotal > 0
-            ? (this.stats.momentsWon / this.stats.momentsTotal)
-            : clamp(0.50 + (this.playerOvr - this.oppTeam.rating) * 0.008, 0.34, 0.70);
-          // Zero "free stats" if playing poorly; big reward if playing great!
-          var effScale = realEff < 0.35 ? 0.15 : (realEff < 0.50 ? 0.55 : (0.85 + (realEff - 0.50) * 1.45));
-          var roleUsage = this.role.usageRate || 0.24;
-          if (this.posture === 'star') roleUsage *= 1.24;
-          else if (this.posture === 'collective') roleUsage *= 0.85;
-
-          if (isMyOffense && scored > 0) {
-            // 1. Secondary Assist (Point Guards & Playmakers shine realistically: 5-11 AST/game!)
-            var isPG = this.playerPosition === 'PG';
-            var passRatio = this.playerSkills.passing / 99;
-            var astChance = (isPG ? 0.065 : 0.025) + passRatio * (isPG ? 0.145 : 0.065);
-            if (this.posture === 'collective') astChance *= 1.32;
-            else if (this.posture === 'star') astChance *= 0.68;
-            astChance *= effScale * (0.78 + (this.teamChem / 220));
-
-            // 2. Secondary Scoring (Cuts, Putbacks, FTs — tightened so 20+ PTS is genuinely earned!)
-            var scoreSkill = Math.max(this.playerSkills.shooting2, this.playerSkills.shooting3, this.playerSkills.dribbling) / 99;
-            var starBonus = (this.playerOvr >= 82 || this.onFire) ? 0.032 : 0;
-            var ptsChance = (roleUsage * 0.155 + scoreSkill * 0.075 + starBonus) * (realEff < 0.50 ? effScale * 0.55 : effScale);
-            if (isPG && this.posture === 'collective') ptsChance *= 0.62;
-            if (this.role.id === 'deep_bench' || this.role.garbageTimeOnly) ptsChance *= 0.45;
-
-            var roll = Math.random();
-            if (!isFT && roll < astChance) {
-              this.stats.assists += 1;
-              this.playmakingBuff = clamp(this.playmakingBuff + 0.010, 0, 0.075);
-              note = '🤝 Circulação perfeita! Assistes o colega para +' + scored + ' PTS (+1 AST).';
-            } else if (roll < astChance + ptsChance) {
-              this.stats.points += scored;
-              if (ev.isFT) {
-                // Credit the actual FT trip (2 or 3 attempts, bonus or shooting foul)
-                this.stats.fta += ev.fta || 0;
-                this.stats.ftm += ev.ftm || 0;
-                if (ev.fta >= 3) {
-                  note = '🎯 Falta no triplo! Convertes ' + ev.ftm + '/' + ev.fta + ' lances livres (+' + scored + ' PTS).';
-                } else if (ev.bonusFT) {
-                  note = '🎯 BÓNUS! Sofres falta sem lançamento e convertes ' + ev.ftm + '/' + ev.fta + ' lances livres (+' + scored + ' PTS).';
-                } else {
-                  note = '🎯 Sofres falta na penetração e convertes ' + ev.ftm + '/' + ev.fta + ' lances livres (+' + scored + ' PTS).';
-                }
-              } else if (ev.andOne) {
-                // And-one: FG counts + the bonus FT (reconciles with ev.points)
-                this.stats.fgm += 1;
-                this.stats.fga += 1;
-                this.stats.fta += ev.fta || 0;
-                this.stats.ftm += ev.ftm || 0;
-                if (ev.made3) {
-                  this.stats.made3 += 1;
-                  this.stats.att3 += 1;
-                  note = '🔥 TRIPLO COM FALTA (4 PTS)! Convertes o lance livre do and-one (+' + scored + ' PTS)!';
-                } else {
-                  this.stats.made2 += 1;
-                  note = '💪 AND-ONE! Cesto convertido com falta — lance livre dentro (+' + scored + ' PTS)!';
-                }
-              } else {
-                this.stats.fga += ev.fga || 0;
-                this.stats.fgm += ev.fgm || 0;
-                this.stats.made2 += ev.made2 || 0;
-                this.stats.made3 += ev.made3 || 0;
-                this.stats.att3 += ev.att3 || 0;
-                if (scored === 3) {
-                  note = '🔥 Recebes no canto e cravas um triplo em ritmo (+3 PTS)!';
-                } else if (ev.offensiveRebound) {
-                  note = '💪 Ressalto ofensivo! Segundas chances e finalizas no garrafão (+2 PTS)!';
-                } else {
-                  note = '⚡ Movimento sem bola perfeito — finalizas fácil no garrafão (+2 PTS)!';
-                }
-              }
-            }
-          } else if (!isMyOffense && scored === 0) {
-            // Defensive Rebound while on court (Centers & athletic players shine!)
-            var isCenter = this.playerPosition === 'C';
-            var rebSkill = (this.playerSkills.defense * 0.72 + (this.playerSkills.speed || 30) * 0.28) / 99;
-            var rebChance = ((isCenter ? 0.18 : 0.06) + rebSkill * (isCenter ? 0.22 : 0.10)) * clamp(effScale, 0.5, 1.3);
-            if (Math.random() < rebChance) {
-              this.stats.rebounds += 1;
-              note = '💪 Ganhas posição na tabela e agarras o ressalto defensivo (+1 REB)!';
-            }
+        if (allowAttribution !== false && this.onCourt && !this.fouledOut) {
+          var attr = NSB.match.model.attributePossession(ev, isMyOffense, this.buildAttributionContext());
+          if (attr) {
+            this.applyAttribution(attr);
+            if (attr.note) note = attr.note;
           }
         }
 
@@ -746,6 +737,7 @@
         if (isMyOffense) {
           this.telemetry.bgPossMy += 1;
           this.telemetry.bgPtsMy += scored;
+          this.telemetry.teamFgmMy += ev.fgm || 0;
           if (isFT) this.telemetry.ftTripsMy += 1;
           if (!this.isOvertime) this.telemetry.regulationPossMy += 1;
         } else {
@@ -775,12 +767,13 @@
        */
       simulateQueuedSlot: function (side) {
         var isMy = side === 'my';
-        var allowHybrid = !this.clutchMode && !(this.tickSummary && this.tickSummary.hybridNote);
-        var res = this.simulateSinglePossession(isMy, allowHybrid);
+        // Real matches ALWAYS attribute every on-court background possession
+        // (regular AND clutch); only the ticker highlight is throttled to 1 per tick.
+        var res = this.simulateSinglePossession(isMy, true);
         if (this.tickSummary) {
           if (isMy) this.tickSummary.myTotal += res.scored;
           else this.tickSummary.oppTotal += res.scored;
-          if (res.note) this.tickSummary.hybridNote = res.note;
+          if (res.note && !this.tickSummary.hybridNote) this.tickSummary.hybridNote = res.note;
         }
         if (this.clutchMode) {
           this.logClutchPossession(isMy, res);
@@ -1345,6 +1338,7 @@
         // Detailed Box Score tracking (Stage 1.4: fouls, FTs, bonus & and-ones)
         var ownPts = (kmResult.points && !kmResult.assist) ? kmResult.points : 0;
         this.stats.points += ownPts;
+        this.telemetry.playerKmPts += ownPts;
         if (isClutch && ownPts > 0) this.stats.clutchPoints += ownPts;
 
         var made2 = kmResult.made2 || 0;
@@ -1410,6 +1404,13 @@
         this.stats.blocks += kmResult.block || 0;
         this.stats.rebounds += kmResult.rebound || 0;
         this.stats.drives += kmResult.drive || 0;
+
+        // Team made field goals: player's own makes (incl. and-ones) and assisted teammate baskets
+        if (kmResult.assist) {
+          this.telemetry.teamFgmMy += 1;
+        } else if (mType !== 'defense' && (made2 + made3) > 0) {
+          this.telemetry.teamFgmMy += 1;
+        }
 
         // Apply Score & Dynamic On-Court Buffs (scaled by Situation Difficulty Momentum!)
         var momMult = diffMeta.momentumMult || 1.0;
