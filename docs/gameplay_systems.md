@@ -16,12 +16,26 @@ Cada jogador possui 6 atributos (`1` a `99`) com bónus aditivos de equipamento:
 
 - **Classificação em Estrelas (`0.5★` – `5.0★`)**: calculada a partir da média dos 6 atributos efetivos (base + equipamento).
 - **Estilo Dinâmico & Frequência de Jogadas (`NSB.core.getDynamicProfile`)**: os teus atributos treinados moldam em 70% (vs 30% da posição inicial) o tipo de oportunidades que recebes em campo e atualizam o teu arquétipo (`🔥 Sniper 3PT`, `🎯 Scorer Clássico`, `🤝 Maestro`, `⚡ Slasher 1v1`, `🛡️ Muralha Defensiva`, `💨 Relâmpago` ou `⭐ Estrela Polivalente`). A química com a **Equipa** aumenta diretamente a frequência de jogadas fáceis (`open_layup`, `open_3` e `fastbreak`).
-- **Pontuação Realista FIBA**: os jogos do utilizador simulam posses independentes por minuto (~`72–94` pontos por equipa) com `6–10` Jogadas Chave por partida, alinhando os resultados e estatísticas individuais (`12–28 PTS/jogo`) com os jogos simulados da liga.
+- **Pontuação Realista FIBA (Stage 1 — Motor Partilhado)**: os jogos jogados e os simulados pela IA usam o mesmo motor posse-a-posse (`NSB.match.model`), com **74 posses/equipa** em 40 minutos, ~`77–82` pontos por equipa conforme a divisão, `6–10` Jogadas Chave por partida e estatísticas individuais derivadas dos eventos reais da posse (ver [Motor de Partida Stage 1](#motor-de-partida-stage-1-nsbmatchmodel--matchenginejs)).
 - **Energia, Calendário & Recuperação (`calendarSystem.js`)**:
   - Os jogos consomem energia de forma realista consoante os minutos em campo, intensidade (`POUPAR` `1.35/min`, `NORMAL` `1.95/min`, `DAR TUDO` `2.50/min`), Velocidade, **Carga Física (`fatigueLoad`)**, `Load Management` e estado `🧊 Fresco`. A recuperação no banco (`0.30/min`) e no intervalo (`+3%`) nunca ultrapassa a energia inicial do jogo.
   - **Calendário & Dias de Descanso**: cada época gera datas reais (`Out`→`Abr`) com intervalos variáveis (incluindo semanas apertadas de `1–2` dias de descanso nas rondas de Taça e Seleção, e semanas longas de `4–5` dias). A recuperação natural entre jogos é transparente e exibida no pós-jogo (`0d = 0%`, `1d = +7%`, `2d = +14%`, `3d = +22%`, `4d = +29%`, `5d = +36%`).
   - **Consumíveis**: NRG Retro (`€12` → `+35%`), Massagem Desportiva (`€16` → `+25%` + `-35` Carga), Batido Proteico (`€22` → `+60%` + `-20` Carga) e Fisioterapia (`€38` → `100%` + `-45` Carga + `🧊 Fresco -40%` desgaste).
   - **Descanso Total (`Vida → Relações`)**: `+32%` Energia e `-28` Carga (+ bónus de Lifestyle e Preparador Físico) — limitado a **1x por intervalo** para evitar energia infinita. Restantes atividades sociais e românticas são **ilimitadas** enquanto houver energia/saldo.
+
+### Motor de Partida Stage 1 (`NSB.match.model` + `matchengine.js`)
+
+O motor de jogo da carreira foi unificado numa única simulação posse-a-posse, partilhada entre as partidas ao vivo (Jogadas Chave 2.5D) e os resultados rápidos simulados pela IA.
+
+- **Modelo Partilhado (`src/match/matchmodel.js`)**: tanto os jogos jogados pelo utilizador como os jogos simulados pela IA da liga e da Taça Nacional usam a mesma simulação posse-a-posse (`NSB.match.model.simulatePossession` / `simulateGame`). As constantes de calibração vivem em `CONFIG` e a atribuição individual em `attributePossession`.
+- **Ritmo & Posse de Bola**: ritmo fixo de **74 posses/equipa em 40 minutos** (`18.5` por quarto e `9.25` por prolongamento), com fila ordenada de posses e seta alternada — independente dos minutos em campo ou do número de Jogadas Chave (`6–10` em partidas com minutos relevantes). O intervalo `Q2→Q3` mantém a pausa de resumo da 1.ª parte e a recuperação de energia (sem táticas de intervalo).
+- **Pontuação & Escalão**: média calibrada por rating — ~`77–78` pts/equipa na Div. 3, ~`80` na Div. 2 e ~`81–82` na Div. 1 — com banda normal de `66–94` pts por equipa, ~`1.07` pontos por posse (PPP), vantagem da casa ~`56%` e prolongamento (OT) em ~`3%` dos jogos.
+- **Faltas FIBA, Bónus & Lances Livres**: 4 faltas de equipa por quarto; a **5.ª falta defensiva sem lançamento** e seguintes concedem **2 lances livres de bónus**. As faltas de equipa reiniciam em `Q1→Q2`, `Q2→Q3` e `Q3→Q4`, mas **transitam do 4.º quarto para o Prolongamento (regra FIBA)**. Inclui faltas de lançamento (2/3 LL), *and-ones* (cesto + 1 LL), faltas atacantes e exclusão à 5.ª falta pessoal.
+- **Estatísticas Individuais Guiadas por Eventos (`attributePossession`)**: pontos, FG/3P/FT, assistências, ressaltos, roubos, abafões e turnovers do jogador vêm dos eventos reais da posse (sem duplicação de pontos nem estatísticas gratuitas fora da posse), escalando por posição, papel/uso (`usageRate`), postura e desempenho nas Jogadas Chave.
+- **Harness Headless de Validação**: ferramenta Node-only (`tools/simulate-match.js`, excluída do `sw.js` e do browser):
+  - `node tools/simulate-match.js` — relatório completo (unit, full, AI e resumo de alvos);
+  - `node tools/simulate-match.js --strict` — falha com exit 1 se algum dos **13 guardrails** congelados não passar;
+  - `node tools/simulate-match.js matrix` — matriz de sensibilidade (divisões, papéis, controlos ao vivo, economia da carreira e invariantes) com **49/49 checks** (pode ser limitada com `--matrix-matches=200`).
 
 ---
 

@@ -26,9 +26,9 @@ A ordem de `<script>` em `index.html` respeita a hierarquia de dependências (de
       ↓
 2. core/        (audio, storage, gameState, stateStore)
       ↓
-3. systems/     (leagueSystem, careerSystem, trainingSystem, eventSystem)
+3. systems/     (match/model: matchmodel.js → leagueSystem, calendarSystem, careerSystem, trainingSystem, eventSystem)
       ↓
-4. match/       (courtRenderer, matchRadar, modes/*, trainingDrill, keyMomentAdapter, matchEngine)
+4. match/       (courtRenderer, passHelper, dunkHelper, matchRadar, modes/*, trainingDrill, playCatalog, playDirector, keyMomentAdapter, matchEngine)
       ↓
 5. ui/          (icons, components/*, screens/*, modals/*)
       ↓
@@ -36,6 +36,8 @@ A ordem de `<script>` em `index.html` respeita a hierarquia de dependências (de
       ↓
 7. router & main.js (bootstrap da aplicação)
 ```
+
+> **Nota:** `src/match/matchmodel.js` é carregado na camada de sistemas, **antes de `src/systems/leaguesystem.js`**, porque a simulação rápida da IA (`NSB.systems.league.simulateAiMatch`) depende de `NSB.match.model.simulateGame`. Em `sandbox.html` o mesmo ficheiro é carregado antes dos modos de física (`shootingMode.js`, `defenseMode.js`, etc.).
 
 ### Mapa do Namespace `window.NSB`
 
@@ -45,11 +47,16 @@ A ordem de `<script>` em `index.html` respeita a hierarquia de dependências (de
 | `NSB.core` | Utilitários, síntese WebAudio, `localStorage`, factory/migração de estado, registo de módulos extras, store reativa | `src/core/*.js` |
 | `NSB.systems` | Regras de competição, carreira/economia, treino/decaimento, motor modular de eventos/dilemas (`registerProvider`) | `src/systems/*.js` |
 | `NSB.modules` | Módulos opcionais isolados (ex.: `romance`: espectro Good-Girl↔Bad-Girl, descrições físicas, atividades, chantagem) | `src/modules/<mod>/*.js` |
-| `NSB.match` | Máquina de estados da partida, radar 2D, renderizador de quadra, modos 2.5D, adaptador | `src/match/**/*.js` |
+| `NSB.match` | Modelo partilhado posse-a-posse (`model`: jogos ao vivo e IA), máquina de estados da partida, radar 2D, renderizador de quadra, modos 2.5D, adaptador | `src/match/matchmodel.js`, `src/match/**/*.js` |
 | `NSB.ui.components` | Componentes reutilizáveis de layout (`topBar`, `bottomNav`) | `src/ui/components/*.js` |
 | `NSB.ui.screens` | Ecrãs de página inteira (`onboarding`, `hub`, `life`, `skills`, `shop`, `league`, `preMatch`, `match`, `postMatch`) | `src/ui/screens/*.js` |
 | `NSB.ui.modals` | Overlays modais autónomos (`casino`, `contract`, `event`) | `src/ui/modals/*.js` |
 | `NSB.ui.router` | Navegação por rotas, ciclo de vida `cleanup()`, camada de modais e toasts | `src/ui/router.js` |
+
+### Ferramentas Node-only (`tools/`)
+
+- `tools/simulate-match.js`: harness headless de calibração e validação do motor de partida (`--strict` com 13 guardrails; `matrix` com 49 checks). É ferramenta de desenvolvimento em Node, **não é referenciada por `index.html` nem pelo `sandbox.html` e está excluída de `APP_ASSETS` no `sw.js`**.
+- `tools/verify-integration.js`: verificação de integração Stage 1.7 (carrega todos os scripts do browser pela ordem do `index.html` em Node VM, exercita o fluxo partida → carreira → pós-jogo → liga/Taça/Seleção e valida `migrateState` em saves antigos). Também é Node-only e excluída do `sw.js`.
 
 ---
 
