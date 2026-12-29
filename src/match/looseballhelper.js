@@ -203,13 +203,15 @@
     // Commit positions back onto the live actors.
     for (i = 0; i < chasing.length; i++) {
       var a = chasing[i];
-      if (a.hasXY || !a.readCur) {
+      if (!a.readCur) {
         a.ref.x = a.x;
         a.ref.y = a.y;
-      }
-      if (a.hasCur || a.useCurXY) {
+      } else if (a.hasCur || a.useCurXY) {
         a.ref.curX = a.x;
         a.ref.curY = a.y;
+      } else {
+        a.ref.x = a.x;
+        a.ref.y = a.y;
       }
       if ('facingAngle' in a.ref) {
         var fdx = tx - a.x;

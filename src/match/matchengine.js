@@ -1628,6 +1628,7 @@
         if (this.stats.assists >= 10) ddCount += 1;
         if (this.stats.rebounds >= 10) ddCount += 1;
         if (this.stats.steals >= 10) ddCount += 1;
+        if (this.stats.blocks >= 10) ddCount += 1;
 
         var eff = this.stats.momentsTotal > 0 ? (this.stats.momentsWon / this.stats.momentsTotal) : 0.55;
 

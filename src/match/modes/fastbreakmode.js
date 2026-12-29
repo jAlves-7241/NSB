@@ -10,6 +10,7 @@
     var ballObj = null;
     var actors = [];
     var elapsed = 0;
+    var recoverElapsed = 0;
     var duration = 0.72;
     var pending = null;
 
@@ -39,6 +40,7 @@
         scramble = { active: true, recovered: false };
       }
       elapsed = 0;
+      recoverElapsed = 0;
       pending = { result: result, banner: banner, color: color };
       return true;
     }
@@ -67,13 +69,15 @@
       if (LB && typeof LB.updateScramble === 'function') {
         LB.updateScramble(scramble, ballObj, actors, dt, { audio: env.audio, particles: env.particles });
       }
-      if ((scramble.recovered && elapsed >= 0.24) || elapsed >= duration) {
+      if (scramble.recovered) recoverElapsed += dt;
+      if ((scramble.recovered && recoverElapsed >= 0.30) || elapsed >= duration) {
         var pf = pending;
         scramble = null;
         ballObj = null;
         actors = [];
         pending = null;
         elapsed = 0;
+        recoverElapsed = 0;
         if (pf && !env.isFinished()) env.finish(pf.result, pf.banner, pf.color);
         return false;
       }
@@ -532,6 +536,7 @@
     window.addEventListener('keydown', onKeyDown);
 
     var fbLastIntent = null;
+    var fbLastTargetTm = null;
 
     function computeFinishLaunch(dx, dy) {
       var pullX = -dx;
@@ -544,30 +549,28 @@
 
       if (teammates.length && PH) {
         var defsForPass = getDefenders();
-        for (var ti = 0; ti < teammates.length; ti++) {
-          var tm = teammates[ti];
-          if (!tm) continue;
-          var tmMatch = PH.classifyShotOrPass(runner, dirX, dirY, [tm], fbLastIntent, tm);
-          if (tmMatch) {
-            var pL = PH.computeAutoPassLaunch(runner, dx, dy, [tm], defsForPass, 135, tm);
-            if (pL) {
-              fbLastIntent = 'pass';
-              return {
-                intent: 'pass',
-                targetTm: tm,
-                passLaunch: pL,
-                vx: pL.vx, vy: pL.vy, vz: pL.vz,
-                styleId: pL.style.id,
-                gravityMult: pL.gravityMult,
-                canBounce: pL.canBounce,
-                power: pL.power
-              };
-            }
+        var pickedTm = PH.classifyShotOrPass(runner, dirX, dirY, teammates, fbLastIntent, fbLastTargetTm);
+        if (pickedTm) {
+          var pL = PH.computeAutoPassLaunch(runner, dx, dy, teammates, defsForPass, 135, pickedTm, fbLastTargetTm);
+          if (pL) {
+            fbLastIntent = 'pass';
+            fbLastTargetTm = pL.targetTm || pickedTm;
+            return {
+              intent: 'pass',
+              targetTm: fbLastTargetTm,
+              passLaunch: pL,
+              vx: pL.vx, vy: pL.vy, vz: pL.vz,
+              styleId: pL.style.id,
+              gravityMult: pL.gravityMult,
+              canBounce: pL.canBounce,
+              power: pL.power
+            };
           }
         }
       }
 
       fbLastIntent = 'shoot';
+      fbLastTargetTm = null;
       var targetDist = pullLen * 2.05;
       var flightT = R.clamp(0.46 + targetDist / 380 + spin.y * 0.14, 0.42, 1.22);
       var horizSpeed = targetDist / flightT;
@@ -597,6 +600,7 @@
       drag.movedDist = 0;
       drag.mode = (euroEnabled && !runner.euroUsed) ? 'undecided' : 'shoot';
       fbLastIntent = null;
+      fbLastTargetTm = null;
       canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
     });
     canvas.addEventListener('pointermove', function (e) {
@@ -1126,6 +1130,8 @@
                 if (audio) audio.bounce();
               } else {
                 ball.vz = 0;
+                ball.vx *= 0.80;
+                ball.vy *= 0.80;
               }
             }
 

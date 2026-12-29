@@ -55,7 +55,8 @@
       var ctx = canvas.getContext('2d');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      ballX += (session.ballTargetX - ballX) * 0.14;
+      var tgtX = (typeof session.ballTargetX === 'number' && isFinite(session.ballTargetX)) ? session.ballTargetX : ballX;
+      ballX += (tgtX - ballX) * 0.14;
       var targetY = 0.5 + Math.sin(ts * 0.0042) * 0.30;
       ballY += (targetY - ballY) * 0.14;
 

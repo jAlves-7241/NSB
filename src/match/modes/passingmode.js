@@ -211,8 +211,11 @@
 
     env.setStatus('Passe automático: arrasta na direção do corte! Volta ao início para cancelar.');
 
-    canvas.addEventListener('pointerdown', function (e) {
+    var activePointerId = null;
+    function onPointerDown(e) {
       if (env.isFinished() || pBall.flying || assistSeq) return;
+      if (activePointerId !== null && activePointerId !== e.pointerId) return;
+      activePointerId = e.pointerId;
       var pt = R.getCanvasPos(canvas, e);
       pDrag.active = true;
       pDrag.sx = pt.x; pDrag.sy = pt.y;
@@ -220,14 +223,17 @@
       pDrag.movedDist = 0;
       previewLaunch = null;
       canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
-    });
-    canvas.addEventListener('pointermove', function (e) {
+    }
+    function onPointerMove(e) {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
       if (!pDrag.active || pBall.flying || assistSeq || env.isFinished()) return;
       var pt = R.getCanvasPos(canvas, e);
       pDrag.movedDist += Math.hypot(pt.x - pDrag.cx, pt.y - pDrag.cy);
       pDrag.cx = pt.x; pDrag.cy = pt.y;
-    });
-    function releasePass() {
+    }
+    function releasePass(e) {
+      if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
+      activePointerId = null;
       if (!pDrag.active || pBall.flying || assistSeq || env.isFinished()) return;
       var dx = pDrag.cx - pDrag.sx;
       var dy = pDrag.cy - pDrag.sy;
@@ -251,6 +257,8 @@
       if (audio) audio.pass();
       env.setStatus(l.style.label + ' em voo...');
     }
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
     canvas.addEventListener('pointerup', releasePass);
     canvas.addEventListener('pointercancel', releasePass);
 
@@ -488,6 +496,13 @@
         if (assistSeq) assistSeq.drawEffects(ctx);
 
         ctx.restore();
+      },
+
+      destroy: function () {
+        canvas.removeEventListener('pointerdown', onPointerDown);
+        canvas.removeEventListener('pointermove', onPointerMove);
+        canvas.removeEventListener('pointerup', releasePass);
+        canvas.removeEventListener('pointercancel', releasePass);
       }
     };
   };

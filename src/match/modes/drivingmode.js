@@ -62,7 +62,7 @@
       : isoSpots[Math.floor(Math.random() * isoSpots.length)];
 
     var initAng = Math.atan2(R.HOOP_Y - pick.ry, R.HOOP_X - pick.rx);
-    var initGap = isLowPost ? 24 : (38 - defQ * 4);
+    var initGap = typeof sp.guardGap === 'number' ? sp.guardGap : (isLowPost ? 24 : (38 - defQ * 4));
     var isoMinX = isLowPost ? 64 : 32;
     var isoMaxX = isLowPost ? R.W - 64 : R.W - 32;
     var isoMinY = isLowPost ? 84 : 184;
@@ -334,6 +334,7 @@
     var bumpRecoil = null; // animated shoulder-bump recoil & step-back hop
     var chargeSeq = null;  // animated charge collision (defender falls back, ball pops loose!)
     var bumpShakeTimer = 0;
+    var bumpShakeDur = 0.14;
     var bumpStepbackTimer = 0; // tracks active post-bump step-back reward window
     var shotClock = hasHelpRead ? 8.2 : 7.5;
     var clockMs = 0;
@@ -704,6 +705,7 @@
       drag.mode = 'undecided';
       foulFlash = 0.55;
       bumpShakeTimer = 0.24;
+      bumpShakeDur = 0.24;
       if (env.triggerShake) env.triggerShake(4.5, 0.20);
       if (audio) audio.whistle();
 
@@ -1557,7 +1559,7 @@
           // Speed, stunt timing, and stunt deception scale with oppRating (defQ/eliteDef)!
           // =================================================================
           if (helpDef) {
-            var helpSpd = (72 + defQ * 46 + eliteDef * 30) * defSpdMult;
+            var helpSpd = (72 + defQ * 46 + eliteDef * 30) * defSpdMult * (sp.helpSpeedMult || 1.0);
             if (helpDef.phase === 'idle' && (distToHoop <= 142 || guard.beaten)) {
               helpDef.phaseTimer = 0;
               if (helpDef.plan === 'commit_charge') {
@@ -1827,6 +1829,7 @@
                 guard.beaten = false;
 
                 bumpShakeTimer = 0.14;
+                bumpShakeDur = 0.14;
                 if (env.triggerShake) env.triggerShake(3.2, 0.14);
                 bumpStepbackTimer = R.clamp(1.25 - eliteDef * 0.30, 0.85, 1.30);
                 openSeparationPocket(1.18 - eliteDef * 0.16);
@@ -1938,6 +1941,8 @@
                 if (audio) audio.bounce();
               } else {
                 ball.vz = 0;
+                ball.vx *= 0.80;
+                ball.vy *= 0.80;
               }
             }
 
@@ -2173,7 +2178,7 @@
       draw: function () {
         var shake = dunkSeq ? dunkSeq.getShake() : (assistSeq ? assistSeq.getShake() : { x: 0, y: 0 });
         if (bumpShakeTimer > 0 && !dunkSeq && !assistSeq) {
-          var bMag = (bumpShakeTimer / 0.14) * 3.6;
+          var bMag = (bumpShakeTimer / Math.max(0.05, bumpShakeDur)) * 3.6;
           shake = { x: (Math.random() - 0.5) * bMag * 2, y: (Math.random() - 0.5) * bMag * 2 };
         }
         ctx.save();

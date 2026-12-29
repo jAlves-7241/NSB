@@ -930,6 +930,7 @@
         if (type === 'open_layup') {
           window.removeEventListener('keydown', onKeyDown);
         }
+        if (dunkSeq && dunkSeq.destroy) dunkSeq.destroy();
       }
     };
   };

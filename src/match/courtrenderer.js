@@ -210,8 +210,8 @@
     getCanvasPos: function (canvas, e) {
       var rect = canvas.getBoundingClientRect();
       return {
-        x: ((e.clientX - rect.left) / rect.width) * W,
-        y: ((e.clientY - rect.top) / rect.height) * H
+        x: ((e.clientX - rect.left) / Math.max(1, rect.width)) * W,
+        y: ((e.clientY - rect.top) / Math.max(1, rect.height)) * H
       };
     },
 

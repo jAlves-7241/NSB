@@ -656,14 +656,24 @@
           var pt = R.getCanvasPos(canvas, e);
           me.tx = R.clamp(pt.x, 30, R.W - 30);
         }
+        var dribPointerId = null;
         canvas.addEventListener('pointerdown', function (e) {
+          if (dribPointerId !== null && dribPointerId !== e.pointerId) return;
+          dribPointerId = e.pointerId;
           dragging = true; setSteerX(e);
           canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
         });
         canvas.addEventListener('pointermove', function (e) {
+          if (dribPointerId !== null && e.pointerId !== dribPointerId) return;
           if (dragging || e.pointerType === 'mouse') setSteerX(e);
         });
-        canvas.addEventListener('pointerup', function () { dragging = false; });
+        function endDribDrag(e) {
+          if (e && dribPointerId !== null && e.pointerId !== dribPointerId) return;
+          dribPointerId = null;
+          dragging = false;
+        }
+        canvas.addEventListener('pointerup', endDribDrag);
+        canvas.addEventListener('pointercancel', endDribDrag);
 
         setScoreLabel('0/5 PORTÕES');
 
@@ -790,14 +800,24 @@
             flashBanner('ESPERA O BRILHO!', '#DF2935', 0.4);
           }
         }
+        var defPointerId = null;
         canvas.addEventListener('pointerdown', function (e) {
+          if (defPointerId !== null && defPointerId !== e.pointerId) return;
+          defPointerId = e.pointerId;
           draggingDef = true; setDefX(e);
           canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
         });
         canvas.addEventListener('pointermove', function (e) {
+          if (defPointerId !== null && e.pointerId !== defPointerId) return;
           if (draggingDef || e.pointerType === 'mouse') setDefX(e);
         });
-        canvas.addEventListener('pointerup', function () { draggingDef = false; });
+        function endDefDrag(e) {
+          if (e && defPointerId !== null && e.pointerId !== defPointerId) return;
+          defPointerId = null;
+          draggingDef = false;
+        }
+        canvas.addEventListener('pointerup', endDefDrag);
+        canvas.addEventListener('pointercancel', endDefDrag);
         if (stealBtn) stealBtn.addEventListener('click', tryDrillSteal);
 
         function onDefKey(e) { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); tryDrillSteal(); } }

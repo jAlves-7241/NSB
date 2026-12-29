@@ -357,7 +357,7 @@
       x: player.x, y: player.y, z: 16,
       vx: 0, vy: 0, vz: 0, spin: 0,
       flying: false, scored: false, banked: false, rimHits: 0, floorBounces: 0,
-      flightTime: 0, intent: 'shoot',
+      flightTime: 0, intent: 'shoot', shotIs3: false,
       styleId: 'chest', gravityMult: 1.0, canBounce: false, hasBounced: false
     };
 
@@ -568,9 +568,14 @@
       if (env.isFinished()) return;
       var p = s.payload || null;
       if (!p) {
+        var fallbackIsPass = ball.intent === 'pass';
         env.finish({
           success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
-          steal: 0, rebound: 0, drive: 0, ratingDelta: -0.35,
+          steal: 0, rebound: 0, drive: 0,
+          turnover: fallbackIsPass,
+          shotAttempt: !fallbackIsPass,
+          shotIs3: !fallbackIsPass && Boolean(ball.shotIs3),
+          ratingDelta: -0.35,
           commentary: 'Bola solta e recuperada pela defesa.'
         }, 'BOLA SOLTA!', '#DF2935');
         return;
@@ -720,6 +725,7 @@
       env.markBallReleased && env.markBallReleased();
       ball.flying = true;
       ball.intent = launch.intent;
+      ball.shotIs3 = launch.intent === 'shoot' ? currentIs3PT() : false;
       ball.styleId = launch.styleId;
       ball.gravityMult = launch.gravityMult;
       ball.canBounce = launch.canBounce;
@@ -844,7 +850,7 @@
         var subSteps = 2;
         var subDt = dt / subSteps;
         var spin = env.getSpin();
-        var is3 = currentIs3PT();
+        var is3 = Boolean(ball.shotIs3);
         var shotSkill = is3 ? env.skills.shooting3 : env.skills.shooting2;
         var activeDefs = getAllDefenders();
 
@@ -879,6 +885,8 @@
               if (audio) audio.bounce();
             } else {
               ball.vz = 0;
+              ball.vx *= 0.80;
+              ball.vy *= 0.80;
             }
           }
 
@@ -909,7 +917,11 @@
                   {
                     result: {
                       success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
-                      steal: 0, rebound: 0, drive: 0, ratingDelta: -0.42,
+                      steal: 0, rebound: 0, drive: 0,
+                      turnover: isPassBlock,
+                      shotAttempt: !isPassBlock,
+                      shotIs3: !isPassBlock && Boolean(ball.shotIs3),
+                      ratingDelta: -0.42,
                       commentary: isPassBlock
                         ? 'Passe intercetado na linha de passe! Antecipa melhor o corte do colega!'
                         : 'ABAFÃO!! O defesa contestou o lançamento — tenta passar ou cria espaço!'
@@ -1026,7 +1038,7 @@
                 {
                   result: {
                     success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
-                    steal: 0, rebound: 0, drive: 0, ratingDelta: -0.35,
+                    steal: 0, rebound: 0, drive: 0, shotAttempt: true, shotIs3: Boolean(ball.shotIs3), ratingDelta: -0.35,
                     commentary: 'Lançamento ao lado! Disputa o ressalto.'
                   },
                   banner: 'AO LADO!',
@@ -1040,7 +1052,11 @@
           if (!ball.scored && !env.isFinished() && (ball.x < -10 || ball.x > R.W + 10 || ball.y < -12 || ball.y > R.H + 12 || ball.flightTime > 2.8)) {
             env.finish({
               success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
-              steal: 0, rebound: 0, drive: 0, ratingDelta: -0.35,
+              steal: 0, rebound: 0, drive: 0,
+              turnover: ball.intent === 'pass',
+              shotAttempt: ball.intent !== 'pass',
+              shotIs3: ball.intent !== 'pass' && Boolean(ball.shotIs3),
+              ratingDelta: -0.35,
               commentary: ball.intent === 'pass' ? 'Passe demasiado longo pela linha final!' : 'Bola fora pela linha final!'
             }, ball.intent === 'pass' ? 'PASSE FORA' : 'FORA!', '#DF2935');
             return;

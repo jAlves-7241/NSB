@@ -32,6 +32,7 @@
     var ballObj = null;
     var actors = [];
     var elapsed = 0;
+    var recoverElapsed = 0;
     var duration = 0.72;
     var pending = null;
 
@@ -61,6 +62,7 @@
         scramble = { active: true, recovered: false };
       }
       elapsed = 0;
+      recoverElapsed = 0;
       pending = { result: result, banner: banner, color: color };
       return true;
     }
@@ -89,13 +91,15 @@
       if (LB && typeof LB.updateScramble === 'function') {
         LB.updateScramble(scramble, ballObj, actors, dt, { audio: env.audio, particles: env.particles });
       }
-      if ((scramble.recovered && elapsed >= 0.24) || elapsed >= duration) {
+      if (scramble.recovered) recoverElapsed += dt;
+      if ((scramble.recovered && recoverElapsed >= 0.30) || elapsed >= duration) {
         var pf = pending;
         scramble = null;
         ballObj = null;
         actors = [];
         pending = null;
         elapsed = 0;
+        recoverElapsed = 0;
         if (pf && !env.isFinished()) env.finish(pf.result, pf.banner, pf.color);
         return false;
       }
