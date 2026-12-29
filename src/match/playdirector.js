@@ -214,6 +214,15 @@
           if (sit.category === 'playmaking') w *= 0.68;
         }
 
+        // 3b. Tactical scouting adjustments (hot-hand traps & buzzer-beater with a live clock)
+        if (session.onFire && (sit.id === 'double_team_trap' || sit.id === 'pnr_hedge_split' || sit.id === 'pnr_blitz_trap')) {
+          w *= 1.65;
+        }
+        if (typeof session.clockSec === 'number' && session.clockSec <= 18 && !overrides.onlyDefense) {
+          if (sit.id === 'buzzer_beater_heave') w *= 2.8;
+          else if (sit.id === 'clutch_hero_iso') w *= 1.6;
+        }
+
         // 4. Anti-repeat variety memory
         for (var r = 0; r < Math.min(recent.length, 3); r++) {
           if (recent[r].id === sit.id) {

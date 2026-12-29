@@ -193,6 +193,8 @@
    * Animated 2.5D Slam Dunk Sequence — Open Dunk, Elite Poster Dunk, & Rim-Protector Double-Clutch!
    */
   function createDunkSequence(opts) {
+    opts = opts || {};
+    opts.markBallReleased && opts.markBallReleased();
     var R = NSB.match.renderer;
     var player = opts.player;
     var posterDef = opts.posterDefender || null;
@@ -203,6 +205,7 @@
     var setPadCue = opts.setPadCue || null;
     var onRimSlam = opts.onRimSlam;
     var onComplete = opts.onComplete;
+    var triggerShake = opts.triggerShake || null;
 
     // Roll Poster Dunk & Elite Rim Protector encounter (zero RNG offensive fouls during dunks!)
     var posterSuccess = true;
@@ -308,6 +311,15 @@
 
     if (audio) audio.bounce();
     R.spawnBurst(particles, startX, startY, isPoster ? '#EF4444' : '#FACC15', 12);
+
+    function fireRimSlam() {
+      if (audio) {
+        if (typeof audio.dunkSlam === 'function') audio.dunkSlam();
+        else if (typeof audio.rimHit === 'function') audio.rimHit();
+      }
+      if (triggerShake) triggerShake(isPoster ? 6.0 : 4.6, 0.22);
+      if (onRimSlam) onRimSlam();
+    }
 
     function spawnImpactLines(cx, cy, count, color) {
       for (var k = 0; k < count; k++) {
@@ -503,8 +515,8 @@
               var rSy = R.projectY(R.HOOP_Y, R.RIM_Z);
               shockwaves.push({ x: R.HOOP_X, y: rSy, life: 0.95, color: '#38BDF8' });
               R.spawnBurst(particles, R.HOOP_X, rSy, '#FACC15', 30);
-              if (audio) audio.swish();
-              if (onRimSlam) onRimSlam();
+              if (audio && typeof audio.swish === 'function') audio.swish();
+              fireRimSlam();
             }
             ball.vz -= R.GRAVITY * dt;
             ball.z = Math.max(0, ball.z + ball.vz * dt);
@@ -620,7 +632,7 @@
                 if (posterAndOne) audio.whistle();
               }
               R.spawnBurst(particles, R.HOOP_X, rimSy, '#FACC15', isPoster ? 48 : 32);
-              if (onRimSlam) onRimSlam();
+              fireRimSlam();
             } else {
               hitStopTimer = 0.055;
               impactFlash = 0.75;

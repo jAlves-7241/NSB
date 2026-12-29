@@ -550,6 +550,7 @@
    * AND wrapped cleanly by createAssistSequence for mixedAttackMode.js.
    */
   function createFinishSequence(opts) {
+    opts = opts || {};
     var R = NSB.match.renderer;
     var tm = opts.teammate;
     var ball = opts.ball || { x: tm.x, y: tm.y, z: 20, spin: 0 };
@@ -562,6 +563,7 @@
     var shockwaves = opts.shockwaves || [];
     var onNetHit = opts.onNetHit;
     var onComplete = opts.onComplete;
+    var triggerShake = opts.triggerShake || null;
 
     var startX = tm.x;
     var startY = tm.y;
@@ -571,6 +573,16 @@
     var shakeTimer = 0;
 
     if (audio) audio.click();
+
+    function shooterJumpZ(progress, apexT, peak) {
+      var p = R.clamp(progress, 0, 1);
+      if (p <= apexT) {
+        var rise = R.clamp(p / apexT, 0, 1);
+        return peak * (1 - Math.pow(1 - rise, 2));
+      }
+      var fall = R.clamp((p - apexT) / (1 - apexT), 0, 1);
+      return Math.max(0, peak * (1 - fall * fall));
+    }
 
     function buildOutcome() {
       if (kind === 'alley_oop') {
@@ -635,20 +647,36 @@
           var ease = 1 - Math.pow(1 - t, 2);
           tm.x = startX + (R.HOOP_X - startX) * ease;
           tm.y = startY + ((R.HOOP_Y + 6) - startY) * ease;
-          tm.jumpZ = Math.sin(t * Math.PI) * 46;
+
+          // Smooth parabolic leap synced to arrival & slam: apex at the exact rim-slam frame.
+          var slamT = 0.72;
+          var peakJump = Math.max(0, R.RIM_Z - 12);
+          if (t < slamT) {
+            var rise = R.clamp(t / slamT, 0, 1);
+            tm.jumpZ = peakJump * (1 - Math.pow(1 - rise, 2));
+          } else {
+            var fall = R.clamp((t - slamT) / (1 - slamT), 0, 1);
+            tm.jumpZ = Math.max(0, peakJump * (1 - fall * fall));
+          }
+
           ball.x = tm.x;
           ball.y = tm.y - 3;
-          ball.z = t < 0.72 ? (tm.jumpZ + 12) : Math.max(4, R.RIM_Z - (t - 0.72) * 110);
+          ball.z = t < slamT ? Math.max(14, tm.jumpZ + 12) : Math.max(4, R.RIM_Z - (t - slamT) * 110);
           ball.spin += dt * 16;
 
-          if (!scored && t >= 0.72) {
+          if (!scored && t >= slamT) {
             scored = true;
-            shakeTimer = 0.22;
+            shakeTimer = 0.20;
             shockwaves.push({ x: R.HOOP_X, y: R.projectY(R.HOOP_Y, R.RIM_Z), life: 1.0, color: '#F6AE2D' });
             shockwaves.push({ x: R.HOOP_X, y: R.projectY(R.HOOP_Y, R.RIM_Z), life: 0.75, color: '#FFFFFF' });
             if (particles) R.spawnBurst(particles, R.HOOP_X, R.projectY(R.HOOP_Y, R.RIM_Z), '#F6AE2D', 34);
             if (onNetHit) onNetHit(1.0, 0.85, 7);
-            if (audio) { audio.block(); audio.swish(); }
+            if (audio) {
+              if (typeof audio.dunkSlam === 'function') audio.dunkSlam();
+              else if (typeof audio.rimHit === 'function') audio.rimHit();
+              if (typeof audio.swish === 'function') audio.swish();
+            }
+            if (triggerShake) triggerShake(4.8, 0.20);
             var outA = buildOutcome();
             if (onComplete) onComplete(outA.result, outA.banner, outA.color, outA);
           }
@@ -656,7 +684,7 @@
           var moveT = R.clamp(t / 0.78, 0, 1);
           tm.x = startX + ((R.HOOP_X + (startX < R.HOOP_X ? -12 : 12)) - startX) * moveT;
           tm.y = startY + ((R.HOOP_Y + 14) - startY) * moveT;
-          tm.jumpZ = moveT > 0.45 ? Math.sin(((moveT - 0.45) / 0.55) * Math.PI) * 24 : 0;
+          tm.jumpZ = shooterJumpZ(t, 0.65, Math.max(0, R.RIM_Z - 14));
 
           if (t < 0.65) {
             ball.x = tm.x + (startX < R.HOOP_X ? 8 : -8);
@@ -682,11 +710,11 @@
         } else {
           // Catch & Shoot Jumper -> real parabolic arc into hoop!
           if (t < 0.22) {
-            tm.jumpZ = (t / 0.22) * 18;
+            tm.jumpZ = shooterJumpZ(t, 0.22, Math.max(0, R.RIM_Z - 32));
             ball.x = tm.x; ball.y = tm.y; ball.z = 16 + tm.jumpZ;
           } else {
             var fT = R.clamp((t - 0.22) / 0.72, 0, 1);
-            tm.jumpZ = Math.max(0, 18 * (1 - fT * 2.2));
+            tm.jumpZ = shooterJumpZ(t, 0.22, Math.max(0, R.RIM_Z - 32));
             ball.x = startX + (R.HOOP_X - startX) * fT;
             ball.y = startY + (R.HOOP_Y - startY) * fT;
             ball.z = 26 * (1 - fT) + R.RIM_Z * fT + Math.sin(fT * Math.PI) * 52;
@@ -739,6 +767,7 @@
     var localShocks = [];
 
     var seq = createFinishSequence({
+      triggerShake: opts && opts.triggerShake,
       teammate: tm,
       ball: { x: tm.x, y: tm.y, z: opts.isAlleyOop ? 34 : 16, spin: 0 },
       kind: kind,

@@ -167,6 +167,18 @@
       gap: 8px;
     }
 
+    .sb-params-box select {
+      background: #1E2433;
+      color: #F1F5F9;
+      border: 1.5px solid #334155;
+      padding: 4px 6px;
+      font-family: var(--font-body, 'Barlow', sans-serif);
+      font-size: 12px;
+      font-weight: 700;
+      max-width: 190px;
+      cursor: pointer;
+    }
+
     .sb-preset-row {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -222,7 +234,7 @@
 
     .sb-stage-wrap.mobile-preview {
       max-width: 390px;
-      height: 610px;
+      height: 680px;
       margin: 0 auto 10px;
     }
 
@@ -232,7 +244,7 @@
       gap: 0;
     }
     .sb-stage-wrap.mobile-preview .km-header {
-      padding: 8px 10px;
+      padding: 6px 8px;
       background: #12141A;
       border-bottom: 2px solid var(--orange);
     }
@@ -246,10 +258,10 @@
       background: #0E1016;
     }
     .sb-stage-wrap.mobile-preview .km-court-fit {
-      width: min(100%, calc(58cqh * 340 / 312));
+      width: min(100%, calc(78cqh * 340 / 436));
       height: auto;
       max-height: none;
-      aspect-ratio: 340 / 312;
+      aspect-ratio: 340 / 436;
       border-left: none;
       border-right: none;
       box-shadow: none;
@@ -257,7 +269,11 @@
     }
     .sb-stage-wrap.mobile-preview .km-thumb-pad {
       display: flex;
-      min-height: 64px;
+      min-height: 54px;
+    }
+    .sb-stage-wrap.mobile-preview .km-thumb-ring {
+      width: 48px;
+      height: 48px;
     }
     .sb-stage-wrap.mobile-preview .km-pass-bar {
       max-width: 100%;
@@ -372,6 +388,33 @@
               <span>Encadear Roubo → 1v0</span>
             </label>
           </div>
+          <div class="sb-row">
+            <label for="sb-shotclock">⏱️ Shot-Clock / Buzzer:</label>
+            <select id="sb-shotclock">
+              <option value="auto">Auto da Situação</option>
+              <option value="off">Desligado</option>
+              <option value="sc24">Relógio 24s · 6.5s</option>
+              <option value="buzzer">Buzzer-Beater · 4.8s</option>
+            </select>
+          </div>
+          <div class="sb-row">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+              <input type="checkbox" id="sb-hothand" />
+              <span>🔥 Em Chamas (On-Fire)</span>
+            </label>
+          </div>
+          <div class="sb-row">
+            <label for="sb-court-theme">🏟️ Pavilhão / Tema:</label>
+            <select id="sb-court-theme">
+              <option value="club_orange">Clube Laranja</option>
+              <option value="club_navy">Clube Azul-Marinho</option>
+              <option value="club_green">Clube Verde</option>
+              <option value="euroleague">EuroLeague</option>
+              <option value="eurocup">EuroCup</option>
+              <option value="fiba_bcl">FIBA BCL</option>
+              <option value="fiba_eurobasket">FIBA EuroBasket</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -425,6 +468,7 @@
   <script src="src/match/courtrenderer.js"></script>
   <script src="src/match/passhelper.js"></script>
   <script src="src/match/dunkhelper.js"></script>
+  <script src="src/match/looseballhelper.js"></script>
   <script src="src/match/playcatalog.js"></script>
   <script src="src/match/playdirector.js"></script>
   <script src="src/match/matchmodel.js"></script>
@@ -442,6 +486,15 @@
 
       var catalog = NSB.match.PLAY_CATALOG || [];
       var diffMetaMap = NSB.match.PLAY_DIFFICULTY_META || {};
+      var THEME_PRESETS = {
+        club_orange: { competition: 'club', homeColor: '#F2541B', homeSecondary: '#FACC15', homeShort: 'BAL' },
+        club_navy: { competition: 'club', homeColor: '#1E3A8A', homeSecondary: '#38BDF8', homeShort: 'BAL' },
+        club_green: { competition: 'club', homeColor: '#15803D', homeSecondary: '#A3E635', homeShort: 'BAL' },
+        euroleague: { competition: 'euroleague', homeColor: '#0B1F4B', homeSecondary: '#FACC15', homeShort: 'BAL' },
+        eurocup: { competition: 'eurocup', homeColor: '#6D28D9', homeSecondary: '#F472B6', homeShort: 'BAL' },
+        fiba_bcl: { competition: 'fiba_bcl', homeColor: '#0E7490', homeSecondary: '#FACC15', homeShort: 'BAL' },
+        fiba_eurobasket: { competition: 'fiba_eurobasket', homeColor: '#1D4ED8', homeSecondary: '#FACC15', homeShort: 'POR' }
+      };
 
       var activeFilter = 'all';
       var selectedSit = catalog.find(function (s) { return s.id === 'perimeter_contain'; }) || catalog[0];
@@ -463,6 +516,9 @@
       var chkClutch = document.getElementById('chk-clutch');
       var chkChain = document.getElementById('chk-chain');
       var chkAuto = document.getElementById('chk-autoreplay');
+      var shotClockEl = document.getElementById('sb-shotclock');
+      var hotHandEl = document.getElementById('sb-hothand');
+      var courtThemeEl = document.getElementById('sb-court-theme');
 
       countPill.textContent = catalog.length + ' SITUAÇÕES';
 
@@ -604,7 +660,10 @@
             '<button type="button" class="sb-item' + (isSel ? ' selected' : '') + '" data-sit-id="' + sit.id + '">' +
               '<div class="sb-item-head">' +
                 '<span class="sb-item-name">' + sit.label + '</span>' +
-                '<span class="km-diff-pill" style="border-color:' + dm.color + ';color:' + dm.color + ';">' + dm.stars + ' ' + dm.label + '</span>' +
+                '<span style="display:flex;align-items:center;gap:4px;flex-shrink:0;">' +
+                  (sit.lineup ? '<span class="km-diff-pill" style="border-color:#38BDF8;color:#38BDF8;">' + sit.lineup + '</span>' : '') +
+                  '<span class="km-diff-pill" style="border-color:' + dm.color + ';color:' + dm.color + ';">' + dm.stars + ' ' + dm.label + '</span>' +
+                '</span>' +
               '</div>' +
               '<div class="sb-item-desc">' + sit.shortDesc + '</div>' +
             '</button>'
@@ -707,6 +766,7 @@
         }
         updateGuide(sit);
 
+        var theme = THEME_PRESETS[courtThemeEl.value] || THEME_PRESETS.club_orange;
         var dm = diffMetaMap[sit.difficulty] || diffMetaMap[2];
         var ctx = {
           type: sit.baseType,
@@ -718,12 +778,16 @@
           quarter: chkClutch.checked ? 4 : 2,
           clock: chkClutch.checked ? '00:18' : '06:20',
           scoreDiff: chkClutch.checked ? -1 : 2,
-          homeShort: 'BAL',
+          homeShort: theme.homeShort,
           awayShort: 'DRA',
           homeScore: 76,
           awayScore: chkClutch.checked ? 77 : 74,
-          homeColor: '#F2541B',
+          homeColor: theme.homeColor,
+          homeSecondary: theme.homeSecondary,
           awayColor: '#1D4ED8',
+          competition: theme.competition,
+          hotHand: Boolean(hotHandEl.checked),
+          shotClock: shotClockEl.value,
           playerIsHome: true,
           playerSkills: buildSkills(),
           energy: Number(rngEnergy.value) || 90,
@@ -779,6 +843,14 @@
       rngSpeed.addEventListener('input', function () { document.getElementById('val-speed').textContent = rngSpeed.value; refreshDunkBadge(); });
       rngOpp.addEventListener('input', function () { document.getElementById('val-opp').textContent = rngOpp.value; });
       rngEnergy.addEventListener('input', function () { document.getElementById('val-energy').textContent = rngEnergy.value + '%'; });
+
+      function relaunchFromStage3Controls() {
+        if (selectedSit) launchSituation(selectedSit, false);
+      }
+      shotClockEl.addEventListener('change', relaunchFromStage3Controls);
+      hotHandEl.addEventListener('change', relaunchFromStage3Controls);
+      courtThemeEl.addEventListener('change', relaunchFromStage3Controls);
+
       refreshDunkBadge();
 
       document.getElementById('sb-replay').addEventListener('click', function () {

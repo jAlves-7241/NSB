@@ -284,9 +284,9 @@
 }
 
 .km-court-fit {
-  width: min(100cqw, calc(100cqh * 340 / 312));
+  width: min(100cqw, calc(100cqh * 340 / 436));
   height: auto;
-  aspect-ratio: 340 / 312;
+  aspect-ratio: 340 / 436;
   max-width: 100%;
   max-height: 100%;
   margin-bottom: 0 !important;
@@ -296,7 +296,7 @@
 .km-court-fit .physics-canvas {
   width: 100%;
   height: auto;
-  aspect-ratio: 340 / 312;
+  aspect-ratio: 340 / 436;
   display: block;
 }
 
@@ -438,7 +438,7 @@
 }
 
 .stage.phone-mode .km-header {
-  padding: 8px 10px;
+  padding: 6px 8px;
   background: #12141A;
   border-bottom: 2px solid var(--orange);
 }
@@ -454,10 +454,10 @@
 }
 
 .stage.phone-mode .km-court-fit {
-  width: min(100%, calc(58cqh * 340 / 312));
+  width: min(100%, calc(78cqh * 340 / 436));
   height: auto;
   max-height: none;
-  aspect-ratio: 340 / 312;
+  aspect-ratio: 340 / 436;
   border-left: none;
   border-right: none;
   box-shadow: none;
@@ -466,7 +466,12 @@
 
 .stage.phone-mode .km-thumb-pad {
   display: flex;
-  min-height: 64px;
+  min-height: 54px;
+}
+
+.stage.phone-mode .km-thumb-ring {
+  width: 48px;
+  height: 48px;
 }
 
 .stage.phone-mode .km-action-bar {
@@ -483,7 +488,7 @@
     gap: 0;
   }
   .km-header {
-    padding: 8px 10px;
+    padding: 6px 8px;
     background: #12141A;
     border-bottom: 2px solid var(--orange);
   }
@@ -497,10 +502,10 @@
     background: #0E1016;
   }
   .km-court-fit {
-    width: min(100%, calc(58cqh * 340 / 312));
+    width: min(100%, calc(78cqh * 340 / 436));
     height: auto;
     max-height: none;
-    aspect-ratio: 340 / 312;
+    aspect-ratio: 340 / 436;
     border-left: none;
     border-right: none;
     box-shadow: none;
@@ -508,7 +513,11 @@
   }
   .km-thumb-pad {
     display: flex;
-    min-height: 64px;
+    min-height: 54px;
+  }
+  .km-thumb-ring {
+    width: 48px;
+    height: 48px;
   }
   .km-action-bar {
     max-width: 100%;
@@ -562,7 +571,7 @@
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 340 / 312;
+  aspect-ratio: 340 / 436;
   cursor: crosshair;
   touch-action: none;
 }
@@ -896,6 +905,28 @@
 
 .km-overlay.km-clutch {
   border-top: 3px solid var(--gold);
+}
+
+@keyframes kmClockPulse {
+  0%, 100% {
+    box-shadow: inset 0 0 0 1px rgba(239, 68, 68, 0.35), inset 0 12px 26px -12px rgba(239, 68, 68, 0.3);
+  }
+  50% {
+    box-shadow: inset 0 0 0 3px rgba(239, 68, 68, 0.9), inset 0 24px 48px -8px rgba(239, 68, 68, 0.7);
+  }
+}
+
+.km-overlay.km-shotclock-urgent {
+  border-top: 3px solid #EF4444;
+}
+
+.km-overlay.km-shotclock-urgent::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  animation: kmClockPulse 0.55s ease-in-out infinite;
 }
 
 .km-badge.clutch {

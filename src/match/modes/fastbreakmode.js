@@ -3,6 +3,105 @@
 
   NSB.match.modes = NSB.match.modes || {};
 
+  // Clean shared adapter around NSB.match.looseBall (missed shots, blocks, fumbles, deflections).
+  function createLooseBallController(env, R) {
+    var LB = NSB.match.looseBall;
+    var scramble = null;
+    var ballObj = null;
+    var actors = [];
+    var elapsed = 0;
+    var duration = 0.72;
+    var pending = null;
+
+    function start(kind, ballPos, players, result, banner, color) {
+      if (scramble || env.isFinished()) return false;
+      var pos = ballPos || {};
+      var px = typeof pos.x === 'number' ? pos.x : (R.HOOP_X || R.W / 2);
+      var py = typeof pos.y === 'number' ? pos.y : 180;
+      var pz = typeof pos.z === 'number' ? pos.z : 10;
+      ballObj = {
+        x: px, y: py, z: pz,
+        vx: typeof pos.vx === 'number' ? pos.vx : ((Math.random() - 0.5) * 68),
+        vy: typeof pos.vy === 'number' ? pos.vy : (22 + Math.random() * 34),
+        vz: typeof pos.vz === 'number' ? pos.vz : 36,
+        spin: 0
+      };
+      actors = [];
+      for (var i = 0; i < (players || []).length; i++) {
+        var p = players[i];
+        if (!p || typeof p.x !== 'number') continue;
+        actors.push({ ref: p, team: p.isDefender ? 'def' : 'off', speed: p.isDefender ? 104 : 96 });
+      }
+      if (LB && typeof LB.createScramble === 'function') {
+        scramble = LB.createScramble();
+        LB.activate(scramble, ballObj, kind || 'loose');
+      } else {
+        scramble = { active: true, recovered: false };
+      }
+      elapsed = 0;
+      pending = { result: result, banner: banner, color: color };
+      return true;
+    }
+
+    function update(dt) {
+      if (!scramble || !ballObj) return false;
+      elapsed += dt;
+      if (!scramble.recovered) {
+        ballObj.x = R.clamp(ballObj.x + ballObj.vx * dt, 20, R.W - 20);
+        ballObj.y = R.clamp(ballObj.y + ballObj.vy * dt, R.BASELINE_Y + 12, (R.COURT_BOTTOM || R.H) - 18);
+        ballObj.vz -= R.GRAVITY * dt;
+        ballObj.z += ballObj.vz * dt;
+        if (ballObj.z <= 0) {
+          ballObj.z = 0;
+          if (ballObj.vz < -16) {
+            ballObj.vz = Math.abs(ballObj.vz) * 0.44 + 12;
+            if (env.audio && env.audio.bounce) env.audio.bounce();
+          } else {
+            ballObj.vz = 0;
+          }
+          ballObj.vx *= 0.82;
+          ballObj.vy *= 0.82;
+        }
+        ballObj.spin += dt * 10;
+      }
+      if (LB && typeof LB.updateScramble === 'function') {
+        LB.updateScramble(scramble, ballObj, actors, dt, { audio: env.audio, particles: env.particles });
+      }
+      if ((scramble.recovered && elapsed >= 0.24) || elapsed >= duration) {
+        var pf = pending;
+        scramble = null;
+        ballObj = null;
+        actors = [];
+        pending = null;
+        elapsed = 0;
+        if (pf && !env.isFinished()) env.finish(pf.result, pf.banner, pf.color);
+        return false;
+      }
+      return true;
+    }
+
+    return {
+      start: start,
+      update: update,
+      active: function () { return Boolean(scramble); },
+      draw: function (c) {
+        if (scramble && LB && typeof LB.drawScrambleEffects === 'function') {
+          LB.drawScrambleEffects(c, scramble);
+        }
+      },
+      getBall: function (fallbackBall) {
+        return (scramble && ballObj) ? ballObj : fallbackBall;
+      },
+      getScramble: function () { return scramble; },
+      destroy: function () {
+        scramble = null;
+        ballObj = null;
+        actors = [];
+        pending = null;
+      }
+    };
+  }
+
   /**
    * =========================================================================
    * REDESIGNED FAST-BREAK (Contra-Ataque Tático & Justo!)
@@ -46,10 +145,18 @@
     var spdQ = R.clamp((speedSkill - 20) / 79, 0, 1);
     var defQ = R.clamp((env.oppRating - 50) / 38, 0, 1);
     var eliteDef = Math.pow(defQ, 1.55);
+    var euroEnabled = (variant === '1v1_euro' || variant === 'chase_finish');
+    var loose = createLooseBallController(env, R);
+    function shake(mag, dur) { if (typeof env.triggerShake === 'function') env.triggerShake(mag, dur); }
+    function squeak() { if (audio && typeof audio.squeak === 'function') audio.squeak(); }
 
+    var runnerStartY = variant === '3v2' ? 308
+      : (variant === 'chase_finish' ? 316
+        : (variant === '1v1_euro' ? 294
+          : (variant === '1v0' ? 308 : 310)));
     var runner = {
-      x: R.HOOP_X + side * (variant === '1v1_euro' ? 12 : 38),
-      y: variant === '1v1_euro' ? 260 : 256,
+      x: variant === '3v2' ? 170 : R.HOOP_X + side * (variant === '1v1_euro' ? 12 : (variant === 'chase_finish' ? 16 : 38)),
+      y: runnerStartY,
       vx: 0,
       vy: 0,
       dribblePhase: 0,
@@ -57,37 +164,103 @@
       euroUsed: false,
       euroTimer: 0,
       euroDir: 0,
-      euroOutcome: null // 'perfect' | 'early' | null
+      euroOutcome: null, // 'perfect' | 'early' | null
+      label: 'TU',
+      isDefender: false
     };
 
-    var trailer = (variant === '2v1') ? {
-      label: '★',
-      x: R.HOOP_X - side * 86,
-      y: 244,
-      vx: side * 14,
-      vy: -56,
-      alley: true,
-      jumpZ: 0
-    } : null;
+    var teammates = [];
+    var slasherTm = null;
+    var shooterTm = null;
+    var trailer = null;
 
-    // 1v0 has a distant trailing chaser (~5.5-6.5m behind); 2v1 & 1v1_euro have ONE defender AHEAD!
+    if (variant === '2v1') {
+      trailer = {
+        label: '★',
+        role: 'wing',
+        x: R.HOOP_X - side * 86,
+        y: 288,
+        vx: side * 14,
+        vy: -56,
+        alley: true,
+        jumpZ: 0,
+        isDefender: false
+      };
+      teammates.push(trailer);
+    } else if (variant === '3v2') {
+      slasherTm = {
+        label: '★',
+        role: 'slasher',
+        x: R.clamp(170 + side * 94, 46, R.W - 46),
+        y: 286,
+        vx: side * 10,
+        vy: -62,
+        targetX: R.clamp(R.HOOP_X + side * 36, 48, R.W - 48),
+        targetY: R.HOOP_Y + 48,
+        alley: true,
+        jumpZ: 0,
+        isDefender: false
+      };
+      shooterTm = {
+        label: '3PT',
+        role: 'shooter',
+        x: R.clamp(170 - side * 94, 46, R.W - 46),
+        y: 286,
+        vx: -side * 10,
+        vy: -36,
+        targetX: R.clamp(R.HOOP_X - side * 102, 42, R.W - 42),
+        targetY: 158,
+        alley: false,
+        jumpZ: 0,
+        isDefender: false
+      };
+      trailer = slasherTm;
+      teammates.push(slasherTm, shooterTm);
+    } else if (variant === 'chase_finish') {
+      trailer = {
+        label: '3PT',
+        role: 'shooter',
+        x: R.clamp(R.HOOP_X - side * 86, 46, R.W - 46),
+        y: 304,
+        vx: -side * 8,
+        vy: -56,
+        targetX: R.clamp(R.HOOP_X - side * 104, 42, R.W - 42),
+        targetY: 156,
+        alley: false,
+        jumpZ: 0,
+        isDefender: false
+      };
+      teammates.push(trailer);
+    }
+
+    // 1v0 has a distant trailing chaser (~5.5-6.5m behind); chase_finish has a fast trailing chaser.
     var chaser = (variant === '1v0') ? {
       x: R.HOOP_X - side * 44,
-      y: 356, // ~5.3m behind runner! Fair unless you completely stall!
-      jumpZ: 0
-    } : null;
+      y: 378, // visibly sprinting from deep backcourt runway inside 436px canvas!
+      jumpZ: 0,
+      label: 'DEF',
+      isDefender: true
+    } : (variant === 'chase_finish' ? {
+      x: R.clamp(runner.x - side * 12, 42, R.W - 42),
+      y: 342,
+      jumpZ: 0,
+      label: 'DEF',
+      isDefender: true
+    } : null);
 
     // Late-commit distance & charge radius scale strictly with defender quality + elite ceiling!
     var euroCommitDist = R.clamp((65 - defQ * 14 - eliteDef * 10) / Math.sqrt(defSpdMult), 38, 68);
     var euroChargeDist = 20 + defQ * 5.5 + eliteDef * 3.0;
 
-    var frontDef = (variant === '2v1' || variant === '1v1_euro') ? {
-      x: R.HOOP_X + (variant === '1v1_euro' ? side * 6 : 0),
-      y: variant === '1v1_euro' ? 158 : 158,
+    var frontDef = (variant === '2v1' || euroEnabled || variant === '3v2') ? {
+      x: variant === '3v2' ? R.HOOP_X : R.HOOP_X + (variant === '1v1_euro' ? side * 6 : (variant === 'chase_finish' ? -side * 6 : 0)),
+      y: variant === 'chase_finish' ? 148 : (variant === '3v2' ? 164 : 158),
       jumpZ: 0,
-      committed: null, // 'ball' | 'pass' (for 2v1)
-      commitDecision: Math.random() < 0.56 ? 'ball' : 'pass',
-      // For 1v1_euro: starts NEUTRAL, commits LATE to one side!
+      committed: null, // 'ball' | 'pass' (2v1) / 'ball' | 'paint' (3v2)
+      commitDecision: variant === '3v2'
+        ? (Math.random() < 0.56 ? 'ball' : 'paint')
+        : (Math.random() < 0.56 ? 'ball' : 'pass'),
+      // For euro variants: starts NEUTRAL, commits LATE to one side!
       stance: 'neutral', // 'neutral' | 'committed' | 'recovering' | 'wrong_footed'
       commitSide: (Math.random() < 0.5 ? -1 : 1),
       commitAnchorX: R.HOOP_X,
@@ -96,8 +269,70 @@
       recoverDelay: 0,
       recoverSpd: (54 + defQ * 88) * defSpdMult,
       stumbleTimer: 0,
-      beaten: false
+      beaten: false,
+      label: 'DEF',
+      isDefender: true
     } : null;
+
+    var backDef = (variant === '3v2') ? {
+      x: R.clamp(R.HOOP_X - side * 26, 40, R.W - 40),
+      y: R.HOOP_Y + 48,
+      targetX: R.clamp(R.HOOP_X - side * 12, 52, R.W - 52),
+      targetY: R.HOOP_Y + 46,
+      assigned: null,
+      jumpZ: 0,
+      label: 'DEF',
+      isDefender: true
+    } : null;
+
+    var d2 = (variant === 'chase_finish' && trailer) ? {
+      x: R.clamp(trailer.x + side * 12, 40, R.W - 40),
+      y: 334,
+      jumpZ: 0,
+      label: 'D2',
+      isDefender: true
+    } : null;
+
+    function getDefenders() {
+      var arr = [];
+      if (frontDef) arr.push(frontDef);
+      if (backDef) arr.push(backDef);
+      if (chaser) arr.push(chaser);
+      if (d2) arr.push(d2);
+      return arr;
+    }
+
+    function updateTeammates(dt) {
+      for (var i = 0; i < teammates.length; i++) {
+        var tm = teammates[i];
+        if (!tm) continue;
+        if (tm.role === 'wing') {
+          tm.x = R.clamp(tm.x + tm.vx * dt, 40, R.W - 40);
+          tm.y = R.clamp(tm.y + tm.vy * dt, R.HOOP_Y + 26, R.H - 36);
+        } else if (typeof tm.targetX === 'number' && typeof tm.targetY === 'number') {
+          var dx = tm.targetX - tm.x;
+          var dy = tm.targetY - tm.y;
+          var d = Math.hypot(dx, dy);
+          if (d > 1.5) {
+            var sp = (tm.role === 'slasher' ? 66 : 58) * (env.energyFactor || 1.0);
+            tm.x = R.clamp(tm.x + (dx / d) * Math.min(d, sp * dt), 36, R.W - 36);
+            tm.y = R.clamp(tm.y + (dy / d) * Math.min(d, sp * dt), R.HOOP_Y + 28, R.H - 36);
+          }
+        }
+      }
+      if (d2 && trailer) {
+        var gx = trailer.x + side * 12;
+        var gy = trailer.y + 20;
+        var gdx = gx - d2.x;
+        var gdy = gy - d2.y;
+        var gd = Math.hypot(gdx, gdy);
+        if (gd > 1.5) {
+          var gsp = (62 + defQ * 22) * defSpdMult;
+          d2.x = R.clamp(d2.x + (gdx / gd) * Math.min(gd, gsp * dt), 32, R.W - 32);
+          d2.y = R.clamp(d2.y + (gdy / gd) * Math.min(gd, gsp * dt), R.HOOP_Y + 30, R.H - 36);
+        }
+      }
+    }
 
     var introTimer = 0.36;
     var commitSlowMoTimer = 0;
@@ -112,18 +347,26 @@
       vx: 0, vy: 0, vz: 0, spin: 0,
       flying: false, scored: false, banked: false, rimHits: 0, floorBounces: 0, flightTime: 0,
       intent: 'shoot', styleId: 'chest', gravityMult: 1.0, canBounce: false, hasBounced: false,
-      shotIs3: false
+      shotIs3: false, targetTm: null
     };
     var assistSeq = null;
     var dunkSeq = null;
     var bounceRings = [];
     var netRipple = 0;
     var backboardFlash = 0;
+    var shotTrail = [];
+    var flameAccum = 0;
     var clockMs = 0;
 
+    function beginLoose(kind, pos, result, banner, color) {
+      ball.flying = false;
+      shotTrail.length = 0;
+      return loose.start(kind, pos, [runner].concat(teammates, getDefenders()), result, banner, color);
+    }
+
     function getDunkOpp() {
-      if (ball.flying || assistSeq || dunkSeq || env.isFinished() || !DH) return null;
-      return DH.getOpportunity(runner, [frontDef, chaser], env.skills);
+      if (ball.flying || assistSeq || dunkSeq || loose.active() || env.isFinished() || !DH) return null;
+      return DH.getOpportunity(runner, getDefenders(), env.skills);
     }
 
     function isDunkReadyNow() {
@@ -135,6 +378,11 @@
       if (!opp) return false;
       drag.active = false;
       drag.mode = 'undecided';
+      shotTrail.length = 0;
+      if (env.markBallReleased) env.markBallReleased();
+      var dunkBanner = opp.mode === 'poster' ? null : (runner.euroOutcome === 'perfect' ? 'EURO-STEP SLAM!! 🔥' : null);
+      if (runner.euroOutcome !== 'perfect' && variant === '3v2') dunkBanner = '3v2 SLAM!! 🔥';
+      if (runner.euroOutcome !== 'perfect' && variant === 'chase_finish') dunkBanner = 'SLAM SOB PERSEGUIÇÃO!! 🔥';
       dunkSeq = DH.createDunkSequence({
         player: runner,
         posterDefender: opp.mode === 'poster' ? opp.defender : null,
@@ -146,10 +394,12 @@
         particles: env.particles,
         drive: 1,
         ratingDelta: runner.euroOutcome === 'perfect' ? 1.15 : 0.96,
-        banner: opp.mode === 'poster' ? null : (runner.euroOutcome === 'perfect' ? 'EURO-STEP SLAM!! 🔥' : null),
+        banner: dunkBanner,
         commentary: runner.euroOutcome === 'perfect'
           ? 'EURO-STEP + AFUNDANÇO MONSTRUOSO!! Limpaste o defesa e esmagaste o aro! (+2 PTS)'
           : 'AFUNDANÇO EM CONTRA-ATAQUE!! Explodiste para o aro sem oposição! (+2 PTS)',
+        triggerShake: env.triggerShake,
+        markBallReleased: env.markBallReleased,
         onRimSlam: function () {
           netRipple = 1.0;
           backboardFlash = 0.85;
@@ -168,18 +418,20 @@
     }
 
     function triggerEuroStep(swipeDir) {
-      if (variant !== '1v1_euro' || runner.euroUsed || ball.flying || assistSeq || env.isFinished() || !frontDef) return;
+      if (!euroEnabled || runner.euroUsed || ball.flying || assistSeq || dunkSeq || loose.active() || env.isFinished() || !frontDef) return;
       var dir = swipeDir >= 0 ? 1 : -1;
       drag.active = false;
       drag.mode = 'undecided';
       runner.euroUsed = true;
       runner.euroDir = dir;
+      squeak();
 
       var distNow = R.dist(frontDef.x, frontDef.y, runner.x, runner.y);
 
       // 1. WRONG SIDE: Swiped straight into the side the defender just sealed! -> OFFENSIVE FOUL!
       if (frontDef.stance === 'committed' && dir === frontDef.commitSide) {
         foulFlash = 0.5;
+        shake(4.5, 0.20);
         R.spawnBurst(env.particles, runner.x, runner.y, '#EF4444', 22);
         if (audio) audio.whistle();
         env.finish({
@@ -195,6 +447,7 @@
       // 2. TOO LATE: Defender already planted and you are on top of them -> CHARGE / COLLISION!
       if (frontDef.stance === 'committed' && distNow < euroChargeDist) {
         foulFlash = 0.5;
+        shake(4.5, 0.20);
         R.spawnBurst(env.particles, runner.x, runner.y, '#EF4444', 22);
         if (frontDef.commitTimer >= 0.08) {
           if (audio) audio.whistle();
@@ -207,7 +460,10 @@
           }, 'FALTA ATACANTE!', '#DF2935');
         } else {
           if (audio) audio.block();
-          env.finish({
+          beginLoose('charge_fumble', {
+            x: runner.x, y: runner.y, z: 14,
+            vx: (runner.x - frontDef.x) * 0.7, vy: 20, vz: 30
+          }, {
             success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
             steal: 0, rebound: 0, drive: 0, turnover: true,
             ratingDelta: -0.46,
@@ -236,7 +492,7 @@
         frontDef.stumbleTimer = 0.72 + (1 - defQ) * 0.40;
         commitSlowMoTimer = 0;
         showFeedback('⚡ EURO-STEP PERFEITO!', '#38BDF8', 0.95);
-        if (audio) audio.bounce();
+        if (audio && audio.bounce) audio.bounce();
         R.spawnBurst(env.particles, runner.x, runner.y, '#38BDF8', 16);
         return;
       }
@@ -253,18 +509,18 @@
       frontDef.recoverDelay = R.clamp((0.28 - defQ * 0.16 - eliteDef * 0.08) / Math.sqrt(defSpdMult), 0.04, 0.30);
       frontDef.recoverSpd = (48 + defQ * 74 + eliteDef * 46) * defSpdMult;
       showFeedback('CEDO! DEFESA RECUPERA', '#F59E0B', 1.05);
-      if (audio) audio.bounce();
+      if (audio && audio.bounce) audio.bounce();
       R.spawnBurst(env.particles, runner.x, runner.y, '#F59E0B', 10);
     }
 
     function onKeyDown(e) {
-      if (env.isFinished() || ball.flying || assistSeq || dunkSeq) return;
+      if (env.isFinished() || ball.flying || assistSeq || dunkSeq || loose.active()) return;
       if (e.code === 'Space' && isDunkReadyNow()) {
         e.preventDefault();
         launchOneTapDunk();
         return;
       }
-      if (variant !== '1v1_euro' || runner.euroUsed) return;
+      if (!euroEnabled || runner.euroUsed) return;
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
         e.preventDefault();
         triggerEuroStep(-1);
@@ -286,22 +542,27 @@
       var dirY = pullY / pullLen;
       var spin = env.getSpin();
 
-      if (trailer && PH) {
-        var tmMatch = PH.classifyShotOrPass(runner, dirX, dirY, [trailer], fbLastIntent, trailer);
-        if (tmMatch) {
-          var pL = PH.computeAutoPassLaunch(runner, dx, dy, [trailer], frontDef ? [frontDef] : [], 135, trailer);
-          if (pL) {
-            fbLastIntent = 'pass';
-            return {
-              intent: 'pass',
-              targetTm: trailer,
-              passLaunch: pL,
-              vx: pL.vx, vy: pL.vy, vz: pL.vz,
-              styleId: pL.style.id,
-              gravityMult: pL.gravityMult,
-              canBounce: pL.canBounce,
-              power: pL.power
-            };
+      if (teammates.length && PH) {
+        var defsForPass = getDefenders();
+        for (var ti = 0; ti < teammates.length; ti++) {
+          var tm = teammates[ti];
+          if (!tm) continue;
+          var tmMatch = PH.classifyShotOrPass(runner, dirX, dirY, [tm], fbLastIntent, tm);
+          if (tmMatch) {
+            var pL = PH.computeAutoPassLaunch(runner, dx, dy, [tm], defsForPass, 135, tm);
+            if (pL) {
+              fbLastIntent = 'pass';
+              return {
+                intent: 'pass',
+                targetTm: tm,
+                passLaunch: pL,
+                vx: pL.vx, vy: pL.vy, vz: pL.vz,
+                styleId: pL.style.id,
+                gravityMult: pL.gravityMult,
+                canBounce: pL.canBounce,
+                power: pL.power
+              };
+            }
           }
         }
       }
@@ -326,7 +587,7 @@
     }
 
     canvas.addEventListener('pointerdown', function (e) {
-      if (env.isFinished() || ball.flying || assistSeq || dunkSeq) return;
+      if (env.isFinished() || ball.flying || assistSeq || dunkSeq || loose.active()) return;
       var pt = R.getCanvasPos(canvas, e);
 
       drag.active = true;
@@ -334,17 +595,17 @@
       drag.cx = pt.x; drag.cy = pt.y;
       drag.startTime = performance.now();
       drag.movedDist = 0;
-      drag.mode = (variant === '1v1_euro' && !runner.euroUsed) ? 'undecided' : 'shoot';
+      drag.mode = (euroEnabled && !runner.euroUsed) ? 'undecided' : 'shoot';
       fbLastIntent = null;
       canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
     });
     canvas.addEventListener('pointermove', function (e) {
-      if (!drag.active || ball.flying || assistSeq || dunkSeq || env.isFinished()) return;
+      if (!drag.active || ball.flying || assistSeq || dunkSeq || loose.active() || env.isFinished()) return;
       var pt = R.getCanvasPos(canvas, e);
       drag.movedDist += Math.hypot(pt.x - drag.cx, pt.y - drag.cy);
       drag.cx = pt.x; drag.cy = pt.y;
 
-      if (variant === '1v1_euro' && !runner.euroUsed && drag.mode === 'undecided') {
+      if (euroEnabled && !runner.euroUsed && drag.mode === 'undecided') {
         var dx = drag.cx - drag.sx;
         var dy = drag.cy - drag.sy;
         var dLen = Math.hypot(dx, dy);
@@ -362,7 +623,7 @@
       }
     });
     function releaseFinish() {
-      if (!drag.active || ball.flying || assistSeq || dunkSeq || env.isFinished()) return;
+      if (!drag.active || ball.flying || assistSeq || dunkSeq || loose.active() || env.isFinished()) return;
       var dx = drag.cx - drag.sx;
       var dy = drag.cy - drag.sy;
       var dur = performance.now() - drag.startTime;
@@ -385,7 +646,7 @@
       }
 
       // Quick shorter horizontal flick on release -> Euro-Step!
-      if (variant === '1v1_euro' && !runner.euroUsed && mode === 'undecided') {
+      if (euroEnabled && !runner.euroUsed && mode === 'undecided') {
         if (Math.abs(dx) >= 14 && Math.abs(dx) > Math.abs(dy) * 1.05 && dy < 24) {
           triggerEuroStep(dx > 0 ? 1 : -1);
           return;
@@ -397,6 +658,7 @@
 
       ball.flying = true;
       ball.intent = launch.intent || 'shoot';
+      ball.targetTm = launch.targetTm || null;
       ball.styleId = launch.styleId || 'shoot';
       ball.gravityMult = launch.gravityMult || 1.0;
       ball.canBounce = Boolean(launch.canBounce);
@@ -409,6 +671,12 @@
       ball.vy = launch.vy;
       ball.vz = launch.vz;
       ball.flightTime = 0;
+      ball.scored = false;
+      ball.banked = false;
+      ball.rimHits = 0;
+      ball.floorBounces = 0;
+      shotTrail.length = 0;
+      flameAccum = 0;
       runner.jumpZ = ball.intent === 'pass' ? 6 : 18;
       if (frontDef && !frontDef.beaten && R.dist(frontDef.x, frontDef.y, runner.x, runner.y) < 58) {
         frontDef.jumpZ = 22;
@@ -416,6 +684,7 @@
       if (chaser && R.dist(chaser.x, chaser.y, runner.x, runner.y) < 55) {
         chaser.jumpZ = 20;
       }
+      if (env.markBallReleased) env.markBallReleased();
       if (audio) audio.pass();
     }
     canvas.addEventListener('pointerup', releaseFinish);
@@ -429,9 +698,13 @@
         if (feedbackTimer > 0) feedbackTimer = Math.max(0, feedbackTimer - dt);
         if (foulFlash > 0) foulFlash = Math.max(0, foulFlash - dt);
         if (commitSlowMoTimer > 0) commitSlowMoTimer = Math.max(0, commitSlowMoTimer - dt);
+        if (loose.update(dt)) return;
+        if (env.isFinished()) return;
         if (runner.jumpZ > 0 && !dunkSeq) runner.jumpZ = Math.max(0, runner.jumpZ - dt * 34);
         if (chaser && chaser.jumpZ > 0 && !dunkSeq) chaser.jumpZ = Math.max(0, chaser.jumpZ - dt * 34);
         if (frontDef && frontDef.jumpZ > 0 && !dunkSeq) frontDef.jumpZ = Math.max(0, frontDef.jumpZ - dt * 34);
+        if (backDef && backDef.jumpZ > 0 && !dunkSeq) backDef.jumpZ = Math.max(0, backDef.jumpZ - dt * 34);
+        if (d2 && d2.jumpZ > 0 && !dunkSeq) d2.jumpZ = Math.max(0, d2.jumpZ - dt * 34);
         if (frontDef && frontDef.stumbleTimer > 0) frontDef.stumbleTimer = Math.max(0, frontDef.stumbleTimer - dt);
         if (PH) PH.updateRings(bounceRings, dt);
         if (introTimer > 0) introTimer = Math.max(0, introTimer - dt);
@@ -451,7 +724,7 @@
           var aimingShot = drag.active && drag.mode === 'shoot' && drag.movedDist >= 10;
           var dunkOpp = getDunkOpp();
           var dunkReady = Boolean(dunkOpp);
-          var nearRimGather = dunkReady || (variant === '1v1_euro' && runner.euroUsed && runner.y < R.HOOP_Y + 58);
+          var nearRimGather = dunkReady || (euroEnabled && runner.euroUsed && runner.y < R.HOOP_Y + 58);
           var timeScale = aimingShot
             ? 0.34
             : (commitSlowMoTimer > 0 && !runner.euroUsed ? 0.66 : (nearRimGather ? 0.58 : 1.0));
@@ -463,24 +736,31 @@
               env.setPadCue('steal', '💥 TOCA (TAP): POSTERIZAR!! · ↓ BANDEJA');
             } else if (dunkReady) {
               env.setPadCue('steal', '🔥 TOCA (TAP): AFUNDAR! · ↓ BANDEJA');
-            } else if (variant === '1v1_euro') {
+            } else if (euroEnabled) {
               if (runner.euroUsed) {
                 env.setPadCue('contest', '↓ ARRASTA PARA FINALIZAR NO ARO!');
               } else if (frontDef && frontDef.stance === 'committed') {
                 var openTxt = frontDef.commitSide > 0 ? '⬅ SWIPE ESQUERDA AGORA!' : '➡ SWIPE DIREITA AGORA!';
                 env.setPadCue('steal', openTxt);
               } else {
-                env.setPadCue('idle', '⬅➡ SWIPE: EURO-STEP · ↓ ARRASTA: PULL-UP');
+                env.setPadCue('idle', variant === 'chase_finish'
+                  ? '⬅➡ EURO-STEP · ↓ PULL-UP / PASSA 3PT'
+                  : '⬅➡ SWIPE: EURO-STEP · ↓ ARRASTA: PULL-UP');
+              }
+            } else if (variant === '3v2') {
+              if (frontDef && frontDef.committed === 'ball') {
+                env.setPadCue('steal', '🎯 3PT LIVRE! ↓ ARRASTA: KICKOUT');
+              } else if (frontDef && frontDef.committed === 'paint') {
+                env.setPadCue('steal', '★ LIVRE! ↓ ARRASTA: LOB / BANDEJA');
+              } else {
+                env.setPadCue('idle', '↓ ARRASTA: PASSAR ★ OU 3PT · CORRE P/ FINALIZAR');
               }
             } else {
               env.setPadCue('idle', variant === '2v1' ? '↓ ARRASTA: PASSAR ★ OU FINALIZAR' : '↓ ARRASTA PARA FINALIZAR');
             }
           }
 
-          if (trailer) {
-            trailer.x = R.clamp(trailer.x + trailer.vx * effDt, 40, R.W - 40);
-            trailer.y = R.clamp(trailer.y + trailer.vy * effDt, R.HOOP_Y + 26, R.H - 36);
-          }
+          updateTeammates(effDt);
 
           runner.dribblePhase += effDt * 14;
 
@@ -516,26 +796,55 @@
             rimStallTimer = 0;
           }
 
-          // 1v0 Chaser: fair trailing pressure — accelerates to swat you if you stall under the rim!
+          // 1v0 Chaser (or chase_finish trailing chaser): trailing pressure — swats if you stall at the rim!
           if (chaser) {
-            var cAng = Math.atan2(runner.y - chaser.y, runner.x - chaser.x);
-            var stallChaseBoost = stallingAtRim ? 1.85 : 1.0;
-            var cSpd = (72 + (env.oppRating - 50) * 0.72) * (introTimer > 0 ? 0.4 : 1.0) * defSpdMult * stallChaseBoost;
+            var isChaseFinish = (variant === 'chase_finish');
+            var chaseTargetX = runner.x;
+            var chaseTargetY = runner.y;
+            if (isChaseFinish && !stallingAtRim) {
+              var behindX = runner.x - R.HOOP_X;
+              var behindY = runner.y - R.HOOP_Y;
+              var behindLen = Math.max(1, Math.hypot(behindX, behindY));
+              chaseTargetX = runner.x + (behindX / behindLen) * 26;
+              chaseTargetY = runner.y + (behindY / behindLen) * 26;
+            }
+            var cAng = Math.atan2(chaseTargetY - chaser.y, chaseTargetX - chaser.x);
+            var stallChaseBoost = stallingAtRim ? (isChaseFinish ? 2.20 : 1.85) : 1.0;
+            var cBaseSpd = isChaseFinish
+              ? (92 + (env.oppRating - 50) * 0.85)
+              : (72 + (env.oppRating - 50) * 0.72);
+            var cSpd = cBaseSpd * (introTimer > 0 ? 0.4 : 1.0) * defSpdMult * stallChaseBoost;
             var chaserDt = stallingAtRim ? (dt * (aimingShot ? 0.55 : 1.0)) : effDt;
-            chaser.x += Math.cos(cAng) * cSpd * chaserDt;
-            chaser.y += Math.sin(cAng) * cSpd * chaserDt;
+            var cStep = cSpd * chaserDt;
+            var cMoveDist = R.dist(chaser.x, chaser.y, chaseTargetX, chaseTargetY);
+            if (cMoveDist > 1.5) {
+              var cStepClamped = Math.min(cMoveDist, cStep);
+              chaser.x = R.clamp(chaser.x + Math.cos(cAng) * cStepClamped, 26, R.W - 26);
+              chaser.y = R.clamp(chaser.y + Math.sin(cAng) * cStepClamped, R.HOOP_Y + 18, R.H - 22);
+            }
 
-            if (R.dist(chaser.x, chaser.y, runner.x, runner.y) < (stallingAtRim ? 22 : 17)) {
-              chaser.jumpZ = 24;
+            var cDist = R.dist(chaser.x, chaser.y, runner.x, runner.y);
+            var chaserSwat = isChaseFinish
+              ? (stallingAtRim && rimStallTimer > 0.20 && cDist < 26)
+              : (cDist < (stallingAtRim ? 22 : 17));
+            if (chaserSwat) {
+              chaser.jumpZ = 26;
               R.spawnBurst(env.particles, runner.x, R.projectY(runner.y, 18), '#DF2935', 18);
               if (audio) audio.block();
-              env.finish({
+              shake(3.6, 0.16);
+              var chaserResult = {
                 success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
                 steal: 0, rebound: 0, drive: 0, turnover: true, ratingDelta: -0.45,
-                commentary: stallingAtRim
-                  ? 'Abrandaste debaixo do cesto e o defesa recuperou a tempo para o ABAFÃO!'
-                  : 'Demoraste demasiado no 1v0! O defesa conseguiu recuperar!'
-              }, stallingAtRim ? 'ABAFÃO!' : 'APANHADO!', '#DF2935');
+                commentary: isChaseFinish
+                  ? 'CHASE-DOWN BLOCK!! Hesitaste no aro e o perseguidor saltou para o ABAFÃO!'
+                  : (stallingAtRim
+                    ? 'Abrandaste debaixo do cesto e o defesa recuperou a tempo para o ABAFÃO!'
+                    : 'Demoraste demasiado no 1v0! O defesa conseguiu recuperar!')
+              };
+              beginLoose('block', {
+                x: runner.x, y: runner.y, z: 18,
+                vx: (runner.x - chaser.x) * 0.8, vy: -20, vz: 34
+              }, chaserResult, (stallingAtRim || isChaseFinish) ? 'ABAFÃO!' : 'APANHADO!', '#DF2935');
               return;
             }
           }
@@ -567,7 +876,60 @@
                 frontDef.x += Math.cos(fAng) * Math.min(fDist, defSpd * effDt);
                 frontDef.y += Math.sin(fAng) * Math.min(fDist, defSpd * effDt);
               }
-            } else if (variant === '1v1_euro') {
+            } else if (variant === '3v2') {
+              var slasherRef = null;
+              var shooterRef = null;
+              for (var tmi = 0; tmi < teammates.length; tmi++) {
+                if (teammates[tmi].role === 'slasher') slasherRef = teammates[tmi];
+                if (teammates[tmi].role === 'shooter') shooterRef = teammates[tmi];
+              }
+              // As you cross the 3PT line, one defender commits and the other rotates!
+              if (!frontDef.committed && (R.dist(runner.x, runner.y, R.HOOP_X, R.HOOP_Y) <= 148 || runner.y <= 226)) {
+                frontDef.committed = frontDef.commitDecision || 'ball';
+                if (backDef) backDef.assigned = frontDef.committed === 'ball' ? 'slasher' : 'shooter';
+                commitSlowMoTimer = R.clamp(0.42 - defQ * 0.08 - eliteDef * 0.10, 0.20, 0.44);
+                if (audio) audio.click();
+              }
+              var f3TgtX, f3TgtY;
+              if (frontDef.committed === 'ball') {
+                f3TgtX = runner.x * 0.82 + R.HOOP_X * 0.18;
+                f3TgtY = R.clamp(runner.y - 28, R.HOOP_Y + 26, 186);
+              } else if (frontDef.committed === 'paint') {
+                // Drops to the weakside paint leaving the center lane & slasher cut open.
+                f3TgtX = R.clamp(R.HOOP_X - side * 34, 46, R.W - 46);
+                f3TgtY = R.clamp(R.HOOP_Y + 46, R.HOOP_Y + 34, 142);
+              } else {
+                f3TgtX = (runner.x + (slasherRef ? slasherRef.x : R.HOOP_X)) * 0.5;
+                f3TgtY = R.clamp(runner.y - 74, R.HOOP_Y + 50, 176);
+              }
+              var f3Dx = f3TgtX - frontDef.x;
+              var f3Dy = f3TgtY - frontDef.y;
+              var f3D = Math.hypot(f3Dx, f3Dy);
+              if (f3D > 1.5) {
+                var f3Spd = (58 + defQ * 30) * defSpdMult;
+                frontDef.x += (f3Dx / f3D) * Math.min(f3D, f3Spd * effDt);
+                frontDef.y += (f3Dy / f3D) * Math.min(f3D, f3Spd * effDt);
+              }
+              if (backDef) {
+                var bTgtX = R.clamp(R.HOOP_X - side * 12, 52, R.W - 52);
+                var bTgtY = R.HOOP_Y + 46;
+                if (frontDef.committed === 'ball' && slasherRef) {
+                  bTgtX = R.clamp(slasherRef.x + 4, 34, R.W - 34);
+                  bTgtY = R.clamp(slasherRef.y - 10, R.HOOP_Y + 28, 150);
+                } else if (frontDef.committed === 'paint' && shooterRef) {
+                  bTgtX = R.clamp(shooterRef.x + (shooterRef.x < R.HOOP_X ? 14 : -14), 34, R.W - 34);
+                  bTgtY = R.clamp(shooterRef.y + 10, R.HOOP_Y + 30, 190);
+                }
+                var bDx = bTgtX - backDef.x;
+                var bDy = bTgtY - backDef.y;
+                var bD = Math.hypot(bDx, bDy);
+                if (bD > 1.5) {
+                  var bSpd = (62 + defQ * 32) * defSpdMult;
+                  backDef.x += (bDx / bD) * Math.min(bD, bSpd * effDt);
+                  backDef.y += (bDy / bD) * Math.min(bD, bSpd * effDt);
+                }
+              }
+            } else if (euroEnabled) {
               var dToRunner = R.dist(frontDef.x, frontDef.y, runner.x, runner.y);
 
               if (frontDef.stance === 'neutral') {
@@ -632,8 +994,8 @@
               }
             }
 
-            // If stalling under the rim in 2v1 even when defender shaded pass, defender rotates back to block!
-            if (variant === '2v1' && stallingAtRim && rimStallTimer > 0.25) {
+            // If stalling under the rim in 2v1/3v2 even when defender shaded pass, defender rotates back to block!
+            if ((variant === '2v1' || variant === '3v2') && stallingAtRim && rimStallTimer > 0.25) {
               var rotSpd = (92 + defQ * 58) * defSpdMult;
               var rotAng = Math.atan2(runner.y - frontDef.y, runner.x - frontDef.x);
               frontDef.x += Math.cos(rotAng) * rotSpd * dt * (aimingShot ? 0.55 : 1.0);
@@ -645,7 +1007,11 @@
               frontDef.jumpZ = 24;
               R.spawnBurst(env.particles, runner.x, R.projectY(runner.y, 18), '#DF2935', 18);
               if (audio) audio.block();
-              env.finish({
+              shake(3.6, 0.16);
+              beginLoose('block', {
+                x: runner.x, y: runner.y, z: 18,
+                vx: (runner.x - frontDef.x) * 0.8, vy: -18, vz: 32
+              }, {
                 success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
                 steal: 0, rebound: 0, drive: 0, turnover: true, ratingDelta: -0.44,
                 commentary: 'Abrandaste demasiado debaixo do cesto e o defesa recuperou para o ABAFÃO!!'
@@ -654,13 +1020,14 @@
             }
 
             // Collision with front defender if you run into them!
-            var colR = (variant === '1v1_euro' && frontDef.stance === 'committed') ? 19 : 17;
-            var canCollide = !frontDef.beaten && (variant !== '1v1_euro' || frontDef.stance !== 'wrong_footed') && (runner.euroTimer <= 0 || frontDef.stance === 'recovering');
+            var colR = (euroEnabled && frontDef.stance === 'committed') ? 19 : 17;
+            var canCollide = !frontDef.beaten && (!euroEnabled || frontDef.stance !== 'wrong_footed') && (runner.euroTimer <= 0 || frontDef.stance === 'recovering');
             if (canCollide && R.dist(frontDef.x, frontDef.y, runner.x, runner.y) < colR) {
               R.spawnBurst(env.particles, runner.x, runner.y, '#DF2935', 18);
-              if (variant === '1v1_euro' && frontDef.stance === 'committed' && frontDef.commitTimer >= 0.08) {
+              if (euroEnabled && frontDef.stance === 'committed' && frontDef.commitTimer >= 0.08) {
                 foulFlash = 0.5;
                 if (audio) audio.whistle();
+                shake(4.5, 0.20);
                 env.finish({
                   success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
                   steal: 0, rebound: 0, drive: 0, turnover: true,
@@ -670,15 +1037,24 @@
                 }, 'FALTA ATACANTE!', '#DF2935');
                 return;
               }
+              shake(4.5, 0.20);
               if (audio) audio.block();
-              env.finish({
+              var colCommentary = variant === '2v1'
+                ? 'Chocaste com o defesa no 2v1! Quando ele fecha em ti, passa ao colega ★!'
+                : (variant === '3v2'
+                  ? 'Chocaste com o defesa no 3v2! Lê a rotação e passa ao colega livre!'
+                  : (variant === 'chase_finish'
+                    ? 'Chocaste com o protetor do aro! Faz Euro-Step no timing certo ou sobe o pull-up!'
+                    : (frontDef.stance === 'recovering'
+                      ? 'Fizeste o Euro-Step cedo demais! O defesa recuperou a posição e travou-te!'
+                      : 'Chocaste com o defesa! Faz swipe lateral no momento certo ou faz pull-up antes!')));
+              beginLoose('charge_fumble', {
+                x: runner.x, y: runner.y, z: 14,
+                vx: (runner.x - frontDef.x) * 0.7, vy: 18, vz: 30
+              }, {
                 success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
                 steal: 0, rebound: 0, drive: 0, turnover: true, ratingDelta: -0.44,
-                commentary: variant === '2v1'
-                  ? 'Chocaste com o defesa no 2v1! Quando ele fecha em ti, passa ao colega ★!'
-                  : (frontDef.stance === 'recovering'
-                    ? 'Fizeste o Euro-Step cedo demais! O defesa recuperou a posição e travou-te!'
-                    : 'Chocaste com o defesa! Faz swipe lateral no momento certo ou faz pull-up antes!')
+                commentary: colCommentary
               }, frontDef.stance === 'recovering' ? 'RECUPEROU!' : 'TRAVADO!', '#DF2935');
               return;
             }
@@ -691,8 +1067,12 @@
           // Safety cap if somehow stalled under the rim with no defender close yet (> 1.8s)
           if (rimStallTimer >= 1.8) {
             if (audio) audio.block();
+            shake(3.6, 0.16);
             R.spawnBurst(env.particles, runner.x, R.projectY(runner.y, 18), '#DF2935', 16);
-            env.finish({
+            beginLoose('block', {
+              x: runner.x, y: runner.y, z: 16,
+              vx: 24, vy: 12, vz: 28
+            }, {
               success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
               steal: 0, rebound: 0, drive: 0, turnover: true, ratingDelta: -0.42,
               commentary: 'Hesitaste demasiado debaixo do cesto e a defesa fechou-te para o abafão!'
@@ -704,6 +1084,18 @@
 
         // Ball flight physics
         if (!ball.flying) return;
+        if (ball.intent === 'shoot' && !ball.scored) {
+          var trailY = R.projectY(ball.y, Math.max(0, ball.z));
+          shotTrail.push({ x: ball.x, y: trailY });
+          if (shotTrail.length > 16) shotTrail.shift();
+          if (env.hotHand && typeof R.spawnFlameParticles === 'function') {
+            flameAccum += dt;
+            if (flameAccum >= 0.035) {
+              flameAccum = 0;
+              R.spawnFlameParticles(env.particles, ball.x, trailY, 2);
+            }
+          }
+        }
         var subSteps = 2;
         var subDt = dt / subSteps;
         var spin = env.getSpin();
@@ -720,10 +1112,10 @@
           ball.z += ball.vz * subDt;
           ball.spin += subDt * (ball.floorBounces > 0 ? 5 : 11);
 
-          // 2v1 Pass to Trailer
-          if (trailer && ball.intent === 'pass') {
-            trailer.x = R.clamp(trailer.x + trailer.vx * subDt * 0.65, 40, R.W - 40);
-            trailer.y = R.clamp(trailer.y + trailer.vy * subDt * 0.65, R.HOOP_Y + 26, R.H - 36);
+          // Pass to either teammate (2v1 ★, 3v2 ★/3PT or chase_finish 3PT)
+          if (teammates.length && ball.intent === 'pass') {
+            var passTarget = ball.targetTm || (teammates.length === 1 ? teammates[0] : null);
+            updateTeammates(subDt * 0.7);
 
             if (ball.z <= 0) {
               ball.z = 0;
@@ -737,45 +1129,67 @@
               }
             }
 
-            // Front defender intercepts ONLY if they shaded the pass AND pass goes right through them low!
-            if (frontDef && !env.isFinished() && ball.flightTime > 0.06 && ball.z < 26) {
+            // Any defender can intercept if the pass goes right through them low!
+            if (!env.isFinished() && ball.flightTime > 0.06 && ball.z < 26) {
               var interR = ball.styleId === 'bounce' ? 10.5 : 13.5;
-              if (R.dist(ball.x, ball.y, frontDef.x, frontDef.y) < interR) {
-                frontDef.jumpZ = 18;
-                R.spawnBurst(env.particles, ball.x, R.projectY(ball.y, ball.z), '#DF2935', 16);
-                if (audio) audio.block();
-                env.finish({
-                  success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
-                  steal: 0, rebound: 0, drive: 0, turnover: true, ratingDelta: -0.4,
-                  commentary: 'O defesa cobriu a linha de passe e intercetou! Se ele fecha o colega, ataca o cesto!'
-                }, 'INTERCETADO!', '#DF2935');
-                return;
+              var passDefs = getDefenders();
+              for (var pdi = 0; pdi < passDefs.length; pdi++) {
+                var pd = passDefs[pdi];
+                if (!pd || pd.beaten) continue;
+                if (R.dist(ball.x, ball.y, pd.x, pd.y) < interR) {
+                  pd.jumpZ = 18;
+                  R.spawnBurst(env.particles, ball.x, R.projectY(ball.y, ball.z), '#DF2935', 16);
+                  if (audio) audio.block();
+                  shake(3.6, 0.16);
+                  ball.vx = -ball.vx * 0.35 + side * 46;
+                  ball.vy = Math.abs(ball.vy) * 0.45 + 26;
+                  ball.vz = 34;
+                  var intCommentary = variant === '3v2'
+                    ? 'O defesa leu a linha de passe no 3v2 e intercetou! Lê a rotação e escolhe o colega livre!'
+                    : (variant === 'chase_finish'
+                      ? 'O defesa cortou o passe para o 3PT! Mantém o controlo e finaliza!'
+                      : 'O defesa cobriu a linha de passe e intercetou! Se ele fecha o colega, ataca o cesto!');
+                  beginLoose('deflected_pass', {
+                    x: ball.x, y: ball.y, z: ball.z,
+                    vx: ball.vx, vy: ball.vy, vz: ball.vz
+                  }, {
+                    success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
+                    steal: 0, rebound: 0, drive: 0, turnover: true, ratingDelta: -0.4,
+                    commentary: intCommentary
+                  }, 'INTERCETADO!', '#DF2935');
+                  return;
+                }
               }
             }
 
-            var catchR = 23 + (passSkill / 99) * 11 * env.energyFactor;
-            if (!env.isFinished() && R.dist(ball.x, ball.y, trailer.x, trailer.y) <= catchR && ball.z < 68) {
-              ball.flying = false;
-              var isAlley = ball.styleId === 'lob' || ball.z >= 18;
-              R.spawnBurst(env.particles, trailer.x, R.projectY(trailer.y, ball.z), isAlley ? '#F6AE2D' : '#2EAD4B', 16);
-              assistSeq = PH.createAssistSequence({
-                teammate: trailer,
-                isAlleyOop: isAlley,
-                isBouncePass: ball.hasBounced,
-                wasDriveKick: false,
-                audio: audio,
-                particles: env.particles,
-                onNetScore: function () { netRipple = 1.0; },
-                onComplete: function (out) { env.finish(out.result, out.banner, out.color); }
-              });
-              return;
+            if (passTarget) {
+              var catchR = 23 + (passSkill / 99) * 11 * env.energyFactor;
+              if (!env.isFinished() && R.dist(ball.x, ball.y, passTarget.x, passTarget.y) <= catchR && ball.z < 68) {
+                ball.flying = false;
+                var isAlley = ball.styleId === 'lob' || ball.z >= 18;
+                R.spawnBurst(env.particles, passTarget.x, R.projectY(passTarget.y, ball.z), isAlley ? '#F6AE2D' : '#2EAD4B', 16);
+                assistSeq = PH.createAssistSequence({
+                  teammate: passTarget,
+                  isAlleyOop: isAlley,
+                  isBouncePass: ball.hasBounced,
+                  wasDriveKick: passTarget.role === 'shooter',
+                  audio: audio,
+                  particles: env.particles,
+                  triggerShake: env.triggerShake,
+                  onNetScore: function () { netRipple = 1.0; },
+                  onComplete: function (out) { env.finish(out.result, out.banner, out.color); }
+                });
+                return;
+              }
             }
           }
 
-          // Block check ONLY if frontDef is unbeaten and right in shot path (or chaser closed right next to shooter!)
+          // Block check: any unbeaten defender in the shot path can swat it!
           if (!env.isFinished() && !ball.scored && ball.intent === 'shoot' && ball.flightTime < 0.34 && ball.flightTime > 0.04) {
-            var blocker = (frontDef && !frontDef.beaten) ? frontDef : chaser;
-            if (blocker) {
+            var shotDefs = getDefenders();
+            for (var bdi = 0; bdi < shotDefs.length; bdi++) {
+              var blocker = shotDefs[bdi];
+              if (!blocker || blocker.beaten) continue;
               var dB = R.dist(ball.x, ball.y, blocker.x, blocker.y);
               var reachZ = 29 + blocker.jumpZ * 0.52;
               if (dB < 14 && ball.z < reachZ) {
@@ -785,12 +1199,23 @@
                 ball.vz = 38;
                 R.spawnBurst(env.particles, ball.x, R.projectY(ball.y, ball.z), '#DF2935', 16);
                 if (audio) audio.block();
-                env.finish({
+                shake(3.6, 0.16);
+                var blockCommentary = variant === '2v1'
+                  ? 'ABAFÃO!! O defesa fechou em ti — passa ao colega livre!'
+                  : (variant === '3v2'
+                    ? 'ABAFÃO!! O defesa fechou a pintura — lê a rotação e passa ao colega livre!'
+                    : (variant === 'chase_finish'
+                      ? 'ABAFÃO!! Faz Euro-Step no timing certo ou sobe mais o arco no pull-up!'
+                      : (variant === '1v1_euro'
+                        ? 'ABAFÃO!! Faz Euro-Step no timing certo ou sobe mais o arco no pull-up!'
+                        : 'ABAFÃO!! O defesa recuperou a tempo e negou a finalização!')));
+                beginLoose('block', {
+                  x: ball.x, y: ball.y, z: ball.z,
+                  vx: ball.vx, vy: ball.vy, vz: ball.vz
+                }, {
                   success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
                   steal: 0, rebound: 0, drive: 0, shotAttempt: true, shotIs3: ball.shotIs3, ratingDelta: -0.42,
-                  commentary: variant === '2v1'
-                    ? 'ABAFÃO!! O defesa fechou em ti — passa ao colega livre!'
-                    : 'ABAFÃO!! Faz Euro-Step no timing certo ou sobe mais o arco no pull-up!'
+                  commentary: blockCommentary
                 }, 'ABAFÃO!', '#DF2935');
                 return;
               }
@@ -829,7 +1254,7 @@
             var ry = prevY + (ball.y - prevY) * rFrac;
             var dHoop = R.dist(rx, ry, R.HOOP_X, R.HOOP_Y);
             var activeFinishSkill = ball.shotIs3 ? env.skills.shooting3 : finishSkill;
-            var swishR = 8.4 + (activeFinishSkill / 99) * 3.0;
+            var swishR = 8.4 + (activeFinishSkill / 99) * 3.0 + (env.hotHand ? 0.8 : 0);
             var rimOuterR = R.RIM_RADIUS + 5.0;
 
             if (dHoop <= swishR) {
@@ -868,6 +1293,7 @@
             } else if (dHoop <= rimOuterR && ball.rimHits < 2) {
               ball.rimHits += 1;
               if (audio) audio.rimHit();
+              shake(2.2, 0.10);
               var nAng = Math.atan2(ry - R.HOOP_Y, rx - R.HOOP_X);
               ball.z = R.RIM_Z + 1.5;
               ball.vx = Math.cos(nAng) * 72;
@@ -882,25 +1308,34 @@
             ball.vx *= 0.78; ball.vy *= 0.78;
             if (ball.vz > 18) {
               ball.floorBounces += 1;
-              if (audio) audio.bounce();
+              if (audio && audio.bounce) audio.bounce();
             } else {
               ball.vz = 0;
             }
             if (!ball.scored && !env.isFinished() && ball.floorBounces >= 1) {
-              env.finish({
+              beginLoose('missed_shot', {
+                x: ball.x, y: ball.y, z: 0,
+                vx: ball.vx, vy: Math.min(24, ball.vy + 14), vz: 0
+              }, {
                 success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
                 steal: 0, rebound: 0, drive: 0, shotAttempt: true, shotIs3: ball.shotIs3, ratingDelta: -0.42,
                 commentary: 'Desperdiçaste o contra-ataque! A finalização bateu no aro e saiu!'
               }, 'FALHADO!', '#DF2935');
+              return;
             }
           }
 
           if (!ball.scored && !env.isFinished() && (ball.x < -12 || ball.x > R.W + 12 || ball.y < -15 || ball.y > R.H + 15 || ball.flightTime > 2.8)) {
-            env.finish({
+            beginLoose('missed_shot', {
+              x: R.clamp(ball.x, 34, R.W - 34),
+              y: R.clamp(ball.y, R.HOOP_Y + 26, R.H - 34),
+              z: 0, vx: 0, vy: 10, vz: 0
+            }, {
               success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
               steal: 0, rebound: 0, drive: 0, shotAttempt: true, shotIs3: ball.shotIs3, ratingDelta: -0.42,
               commentary: 'Finalização demasiado longa em transição!'
             }, 'FORA!', '#DF2935');
+            return;
           }
         }
       },
@@ -910,15 +1345,22 @@
         ctx.save();
         ctx.translate(shake.x, shake.y);
 
-        R.drawHalfCourt(ctx);
+        R.drawHalfCourt(ctx, env.courtTheme);
         if (PH) PH.drawBounceRings(ctx, bounceRings);
+        if (!loose.active() && shotTrail.length > 1 && typeof R.drawBallTrail === 'function') {
+          R.drawBallTrail(ctx, shotTrail, { hotHand: env.hotHand });
+        }
         var dunkOppDraw = getDunkOpp();
         var dunkReady = Boolean(dunkOppDraw);
 
         // Status pill top-left
         var topTxt = variant === '2v1'
           ? '⚡ CONTRA-ATAQUE 2v1'
-          : (variant === '1v1_euro' ? '⚡ 1v1 · EURO-STEP' : '⚡ APÓS ROUBO · 1v0');
+          : (variant === '3v2'
+            ? '⚡ CONTRA-ATAQUE 3v2'
+            : (variant === 'chase_finish'
+              ? '⚡ TRANSIÇÃO 3v3'
+              : (variant === '1v1_euro' ? '⚡ 1v1 · EURO-STEP' : '⚡ APÓS ROUBO · 1v0')));
         ctx.fillStyle = 'rgba(22, 101, 52, 0.92)';
         ctx.fillRect(12, 8, 138, 20);
         ctx.strokeStyle = '#2EAD4B';
@@ -936,10 +1378,16 @@
         var danger = refDef && !refDef.beaten && distM < 2.0;
         var rightTxt;
         var rightColor = '#FFFFFF';
+        var chaseWarn = variant === 'chase_finish' && chaser && R.dist(chaser.x, chaser.y, runner.x, runner.y) < 30 && !frontDef.beaten;
         if (variant === '2v1' && frontDef && frontDef.committed) {
           rightTxt = frontDef.committed === 'ball' ? '🤝 COLEGA ★ LIVRE!' : '🎯 CORREDOR LIVRE!';
           rightColor = '#FACC15';
-        } else if (variant === '1v1_euro' && frontDef) {
+        } else if (variant === '3v2' && frontDef && frontDef.committed) {
+          rightTxt = frontDef.committed === 'ball' ? '🎯 3PT LIVRE!' : '★ LIVRE · CORREDOR!';
+          rightColor = '#FACC15';
+        } else if (variant === '3v2' && frontDef) {
+          rightTxt = 'LÊ A ROTAÇÃO · ' + distM.toFixed(1) + 'm';
+        } else if (euroEnabled && frontDef) {
           if (frontDef.stance === 'committed') {
             rightTxt = frontDef.commitSide > 0 ? '⚡ FIXOU DIR · SWIPE ⬅' : '⚡ FIXOU ESQ · SWIPE ➡';
             rightColor = '#FACC15';
@@ -949,24 +1397,27 @@
           } else if (frontDef.stance === 'recovering') {
             rightTxt = '⚠️ A RECUPERAR...';
             rightColor = '#F59E0B';
+          } else if (chaseWarn) {
+            rightTxt = '⚠️ PERSEGUIDO! FINALIZA!';
+            rightColor = '#F59E0B';
           } else {
             rightTxt = 'LÊ O DEF · ' + distM.toFixed(1) + 'm';
           }
         } else {
           rightTxt = (danger ? '⚠️ ' : '') + 'DEFESA A ' + distM.toFixed(1) + 'm';
         }
-        ctx.fillStyle = (variant === '1v1_euro' && frontDef && frontDef.stance === 'committed')
+        ctx.fillStyle = (euroEnabled && frontDef && frontDef.stance === 'committed')
           ? 'rgba(242, 84, 27, 0.92)'
-          : (danger ? 'rgba(223,41,53,0.9)' : 'rgba(15,23,34,0.88)');
+          : (danger || chaseWarn ? 'rgba(223,41,53,0.9)' : 'rgba(15,23,34,0.88)');
         ctx.fillRect(R.W - 142, 8, 130, 20);
-        ctx.strokeStyle = (variant === '1v1_euro' && frontDef && frontDef.stance === 'committed') ? '#FACC15' : (danger ? '#F6AE2D' : '#38506B');
+        ctx.strokeStyle = (euroEnabled && frontDef && frontDef.stance === 'committed') ? '#FACC15' : (danger || chaseWarn ? '#F6AE2D' : '#38506B');
         ctx.strokeRect(R.W - 142, 8, 130, 20);
         ctx.fillStyle = rightColor;
         ctx.textAlign = 'right';
         ctx.fillText(rightTxt, R.W - 16, 18);
 
-        // Diegetic visual cues for 1v1_euro (NO spoiler before defender commits!)
-        if (variant === '1v1_euro' && frontDef && !ball.flying && !env.isFinished()) {
+        // Diegetic visual cues for euro variants (NO spoiler before defender commits!)
+        if (euroEnabled && frontDef && !ball.flying && !env.isFinished()) {
           if (frontDef.stance === 'committed' && !runner.euroUsed) {
             // Red barrier arc on the sealed side + crisp open lane pulse on the opposite side!
             ctx.strokeStyle = '#EF4444';
@@ -1008,17 +1459,21 @@
           DH.drawDunkCue(ctx, runner, clockMs, dunkOppDraw.mode);
         }
 
-        if (trailer) {
-          if (!assistSeq && PH) PH.drawTeammateCue(ctx, trailer, clockMs, env.getSpin().y > 0.22);
-          R.drawPlayerSprite(ctx, trailer.x, trailer.y, '#2EAD4B', '★', 11.5, '#F6AE2D', null, trailer.jumpZ);
+        for (var tdraw = 0; tdraw < teammates.length; tdraw++) {
+          var tmDraw = teammates[tdraw];
+          if (!assistSeq && !loose.active() && PH) PH.drawTeammateCue(ctx, tmDraw, clockMs, env.getSpin().y > 0.22);
+          R.drawPlayerSprite(ctx, tmDraw.x, tmDraw.y, '#2EAD4B', tmDraw.label, 11.5, '#F6AE2D', null, tmDraw.jumpZ);
+        }
+        if (backDef) {
+          R.drawPlayerSprite(ctx, backDef.x, backDef.y, '#B91C1C', 'DEF', 10.5, null, Math.atan2(runner.y - backDef.y, runner.x - backDef.x), backDef.jumpZ);
         }
         if (frontDef) {
-          var defFacing = (variant === '1v1_euro' && frontDef.stance === 'committed')
+          var defFacing = (euroEnabled && frontDef.stance === 'committed')
             ? Math.atan2(runner.y - frontDef.y, (runner.x + frontDef.commitSide * 26) - frontDef.x)
             : Math.atan2(runner.y - frontDef.y, runner.x - frontDef.x);
-          var defRing = (variant === '1v1_euro' && frontDef.stance === 'committed')
+          var defRing = (euroEnabled && frontDef.stance === 'committed')
             ? '#FACC15'
-            : ((variant === '1v1_euro' && frontDef.stance === 'recovering') ? '#F59E0B' : (danger ? '#F6AE2D' : null));
+            : ((euroEnabled && frontDef.stance === 'recovering') ? '#F59E0B' : (danger ? '#F6AE2D' : null));
           R.drawPlayerSprite(
             ctx, frontDef.x, frontDef.y,
             frontDef.beaten ? '#991B1B' : '#DF2935', 'DEF', 11,
@@ -1027,8 +1482,11 @@
             frontDef.jumpZ
           );
         }
+        if (d2) {
+          R.drawPlayerSprite(ctx, d2.x, d2.y, '#DF2935', 'D2', 10.5, null, Math.atan2(runner.y - d2.y, runner.x - d2.x), d2.jumpZ);
+        }
         if (chaser && chaser.y <= R.H + 12) {
-          R.drawPlayerSprite(ctx, chaser.x, chaser.y, '#DF2935', 'DEF', 10.5, danger ? '#DF2935' : null, Math.atan2(runner.y - chaser.y, runner.x - chaser.x), chaser.jumpZ);
+          R.drawPlayerSprite(ctx, chaser.x, chaser.y, '#DF2935', 'DEF', 10.5, danger || chaseWarn ? '#DF2935' : null, Math.atan2(runner.y - chaser.y, runner.x - chaser.x), chaser.jumpZ);
         }
         R.drawPlayerSprite(ctx, runner.x, runner.y, '#F26419', 'TU', 12, dunkSeq ? '#FACC15' : (runner.euroUsed ? '#38BDF8' : '#F6AE2D'), Math.atan2(R.HOOP_Y - runner.y, R.HOOP_X - runner.x), runner.jumpZ);
 
@@ -1060,7 +1518,7 @@
               }
             }
           }
-        } else if (!ball.flying && !assistSeq && !dunkSeq && !env.isFinished()) {
+        } else if (!ball.flying && !assistSeq && !dunkSeq && !loose.active() && !env.isFinished()) {
           ctx.fillStyle = 'rgba(15,23,34,0.84)';
           ctx.fillRect(R.W / 2 - 134, R.H - 24, 268, 18);
           ctx.fillStyle = '#F6AE2D';
@@ -1071,18 +1529,24 @@
             ? '💥 TOCA (TAP / ESPAÇO) PARA POSTERIZAR!! · ↓ BANDEJA'
             : (dunkReady
               ? '🔥 TOCA (TAP / ESPAÇO) PARA AFUNDAR! · ↓ BANDEJA'
-              : (variant === '2v1'
-                ? 'LÊ O DEFESA: PASSA AO COLEGA ★ OU ATACA O CESTO!'
-                : (variant === '1v1_euro'
-                  ? (runner.euroUsed
-                    ? '↓ ARRASTA PARA FINALIZAR NO ARO!'
-                    : '⬅➡ SWIPE QUANDO FIXAR (EURO) · ↓ ARRASTA P/ PULL-UP')
-                  : '↓ ARRASTA PARA FINALIZAR EM VELOCIDADE! ↓')));
+              : (variant === '3v2'
+                ? '3v2: ↓ ARRASTA P/ PASSAR ★ OU 3PT · CORRE P/ FINALIZAR!'
+                : (variant === 'chase_finish'
+                  ? '⬅➡ EURO-STEP · ↓ PULL-UP / PASSA 3PT · TOCA P/ AFUNDAR'
+                  : (variant === '2v1'
+                    ? 'LÊ O DEFESA: PASSA AO COLEGA ★ OU ATACA O CESTO!'
+                    : (variant === '1v1_euro'
+                      ? (runner.euroUsed
+                        ? '↓ ARRASTA PARA FINALIZAR NO ARO!'
+                        : '⬅➡ SWIPE QUANDO FIXAR (EURO) · ↓ ARRASTA P/ PULL-UP')
+                      : '↓ ARRASTA PARA FINALIZAR EM VELOCIDADE! ↓')))));
           ctx.fillText(hint, R.W / 2, R.H - 15);
         }
 
         var activeBall = dunkSeq ? dunkSeq.getBall() : (assistSeq ? assistSeq.getBall() : ball);
+        activeBall = loose.getBall(activeBall);
         R.drawBasketAndBall(ctx, activeBall, netRipple, backboardFlash);
+        loose.draw(ctx);
         if (assistSeq) assistSeq.drawEffects(ctx);
         if (dunkSeq) dunkSeq.drawEffects(ctx);
 
@@ -1101,8 +1565,12 @@
           ctx.fillText(feedbackText, R.clamp(runner.x, 74, R.W - 74), Math.max(40, runner.y - 28));
         }
 
-        if (introTimer > 0 && !ball.flying && !assistSeq && !dunkSeq) {
-          var introTxt = variant === '2v1' ? 'CONTRA-ATAQUE 2v1!' : (variant === '1v1_euro' ? '1v1 · EURO-STEP!' : 'CONTRA-ATAQUE 1v0!');
+        if (introTimer > 0 && !ball.flying && !assistSeq && !dunkSeq && !loose.active()) {
+          var introTxt = variant === '3v2'
+            ? 'CONTRA-ATAQUE 3v2!'
+            : (variant === 'chase_finish'
+              ? 'TRANSIÇÃO 3v3!'
+              : (variant === '2v1' ? 'CONTRA-ATAQUE 2v1!' : (variant === '1v1_euro' ? '1v1 · EURO-STEP!' : 'CONTRA-ATAQUE 1v0!')));
           R.drawBanner(ctx, introTxt, '#2EAD4B');
         }
         ctx.restore();
@@ -1110,6 +1578,7 @@
 
       destroy: function () {
         window.removeEventListener('keydown', onKeyDown);
+        loose.destroy();
         if (dunkSeq && dunkSeq.destroy) dunkSeq.destroy();
       }
     };

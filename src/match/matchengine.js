@@ -890,6 +890,19 @@
           mType = allocationOrType;
         }
 
+        var shotClock = null;
+        if (mType !== 'freethrow' && mType !== 'defense') {
+          if (sit && sit.params && sit.params.buzzerBeater) {
+            shotClock = { duration: sit.params.shotClockSec || 4.8, isBuzzerBeater: true, label: 'BUZZER' };
+          } else if (this.clockSec <= 18) {
+            shotClock = { duration: 5.2, isBuzzerBeater: true, label: 'BUZZER' };
+          } else if (sit && sit.params && typeof sit.params.shotClockSec === 'number') {
+            shotClock = { duration: sit.params.shotClockSec, isBuzzerBeater: false, label: '24s' };
+          } else if (isClutch && ((sit && sit.difficulty >= 3) || false) && Math.random() < 0.42) {
+            shotClock = { duration: 6.8, isBuzzerBeater: false, label: '24s' };
+          }
+        }
+
         this.possessionHome = mType === 'defense' ? !this.playerIsHome : this.playerIsHome;
         this.ballTargetX = this.possessionHome ? 0.84 : 0.16;
 
@@ -903,13 +916,20 @@
           quarter: this.quarter,
           clock: customClock || this.clock,
           scoreDiff: pScore - oScore,
+          competition: this.competition || 'league',
+          homeName: this.homeTeam ? this.homeTeam.name : '',
+          awayName: this.awayTeam ? this.awayTeam.name : '',
           homeShort: this.homeTeam.short,
           awayShort: this.awayTeam.short,
+          homeSecondary: (this.homeTeam && this.homeTeam.secondary) || null,
+          awaySecondary: (this.awayTeam && this.awayTeam.secondary) || null,
           homeScore: this.homeScore,
           awayScore: this.awayScore,
           homeColor: this.homeTeam.primary || '#F2541B',
           awayColor: this.awayTeam.primary || '#1E5EFF',
           playerIsHome: this.playerIsHome,
+          playerPosition: this.playerPosition || 'SF',
+          shotClock: shotClock,
           playerSkills: this.playerSkills,
           energy: Math.round(this.energy),
           opponentRating: this.oppTeam.rating,
@@ -1518,6 +1538,13 @@
           3.0,
           10.0
         );
+
+        if (kmResult.buzzerBeater && kmResult.success) {
+          var bbCommentary = kmResult.commentary ? String(kmResult.commentary) : '';
+          if (bbCommentary.indexOf('🚨 BUZZER BEATER!!') === -1) {
+            kmResult.commentary = bbCommentary ? ('🚨 BUZZER BEATER!! ' + bbCommentary) : '🚨 BUZZER BEATER!!';
+          }
+        }
 
         this.addLog(kmResult.commentary, kmResult.success ? 'good' : 'bad');
 

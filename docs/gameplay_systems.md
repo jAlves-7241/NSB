@@ -37,6 +37,14 @@ O motor de jogo da carreira foi unificado numa única simulação posse-a-posse,
   - `node tools/simulate-match.js --strict` — falha com exit 1 se algum dos **13 guardrails** congelados não passar;
   - `node tools/simulate-match.js matrix` — matriz de sensibilidade (divisões, papéis, controlos ao vivo, economia da carreira e invariantes) com **49/49 checks** (pode ser limitada com `--matrix-matches=200`).
 
+### Stage 3 — Jogabilidade em Campo, Drible Unificado & 37 Situações 2.5D
+
+- **Corte Portrait Otimizado para Mobile (`340 × 436`)**: mantém as coordenadas exatas FIBA da meia-quadra (`BASELINE_Y = 44..HALFCOURT_Y = 304`) enquanto revela o círculo central completo e a pista de transição, ocupando ~`78%` da altura móvel com *thumb pad* compacto.
+- **Temas de Pavilhão, Trilhos, Micro-Shake & Áudio**: tintagem de garrafão/círculo central por clube ou competição (EuroLeague, EuroCup, FIBA BCL, Seleções FIBA), trilho de bola + chamas em **🔥 Em Chamas** (`+0.8px` de margem de swish), micro-shake em afundanços/abafões/buzzers e novos sons (`buzzer`, `dunkSlam`, `squeak`, `clockTick`).
+- **Drible Unificado (`drivingmode.js`)**: remove o antigo botão automático de drible em `mixedAttack`, unificando Pick & Roll (bloqueio físico `SCR` → roll `★` com cobertura `drop`/`hedge`), Poste Baixo (`low_post`) e Isolamento 5v5 nos mesmos gestos (`⬅➡`, `⬆`, `↓`, `tap`).
+- **37 Situações Multi-Jogador (`1v0` a `5v5`) & Bola Solta (`looseballhelper.js`)**: variedade de atacantes/defesas consoante a dificuldade (incl. Pick & Roll Drop/Hedge, Poste Baixo 3v3, 5-Out 5v5, Dupla Marcação 5v5, Contra-Ataque 3v2 / Perseguição, Entrada Hi-Lo, Passe Cruzado vs Zona 4v4, Closeout 3v3, Defesa PnR 3v3 e Buzzer-Beater 5v5), com disputa dinâmica de ressaltos e bolas soltas após falhanços, abafões ou desvios.
+- **Relógio de Posse & Buzzer-Beater (Regra FIBA)**: contagem decrescente situacional em finais de período e jogadas de pressão; lançamentos soltos antes de `0.0` mantêm-se válidos no ar com bónus `🚨 BUZZER BEATER!!`.
+
 ---
 
 ## 2. Competições — Ecossistema Europeu Stage 2

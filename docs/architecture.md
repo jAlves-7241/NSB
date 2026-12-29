@@ -19,7 +19,7 @@ Este documento descreve a organização do código, as camadas do projeto, o flu
 
 ## 2. Mapa de Camadas e Ordem de Carregamento
 
-A ordem de `<script>` em `index.html` respeita a hierarquia de dependências (de baixo para cima). O `index.html` carrega **55 scripts** no total, todos incluídos na cache `nsb-pwa-v9` do `sw.js`:
+A ordem de `<script>` em `index.html` respeita a hierarquia de dependências (de baixo para cima). O `index.html` carrega **56 scripts** no total, todos incluídos na cache `nsb-pwa-v10` do `sw.js`:
 
 ```text
 1. data/        (leagues.js, namepacks.js, clubs.js, namepack_real.js, items.js, sponsors.js, events.js)
@@ -28,7 +28,7 @@ A ordem de `<script>` em `index.html` respeita a hierarquia de dependências (de
       ↓
 3. systems/     (match/matchmodel.js → playoffsystem.js, europesystem.js, leaguesystem.js, calendarsystem.js, careersystem.js, trainingsystem.js, eventsystem.js, quicksim.js)
       ↓
-4. match/       (courtRenderer, passHelper, dunkHelper, matchRadar, modes/*, trainingDrill, playCatalog, playDirector, keyMomentAdapter, matchEngine)
+4. match/       (courtRenderer, passHelper, dunkHelper, looseBallHelper, matchRadar, modes/*, trainingDrill, playCatalog, playDirector, keyMomentAdapter, matchEngine)
       ↓
 5. ui/          (icons, components/*, screens/*, modals/*)
       ↓
@@ -64,6 +64,7 @@ Todas as ferramentas abaixo são Node-only, usadas apenas em desenvolvimento, e 
 - `tools/verify-stage2-playoffs.js`: playoffs, Taça Piramidal de 6 rondas, Supertaça e conservação de 10 épocas (**20 checks**).
 - `tools/verify-stage2-europe.js`: taças europeias disjuntas de 102 clubes, promoção EuroCup → EuroLeague e ciclo FIBA de 4 anos (**17 checks**).
 - `tools/simulate-world.js`: harness mestre multi-época do mundo europeu Stage 2.6 e Quick-Sim anti-exploit (`--strict` com **21 checks**).
+- `tools/verify-stage3-gameplay.js`: verificação headless Stage 3 — corte portrait `340 × 436`, temas de pavilhão, áudio, `looseBall`, Shot-Clock/Buzzer-Beater FIBA, drible unificado e todas as 37 situações do catálogo.
 
 ---
 

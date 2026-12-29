@@ -33,9 +33,10 @@
       var energy = typeof context.energy === 'number' ? context.energy : 80;
       var oppRating = context.opponentRating || 58;
       var isShotType = (type === 'shoot3' || type === 'open_3' || type === 'shoot2' || type === 'open_layup' || type === 'freethrow');
-      var isMixedType = (type === 'read_react' || type === 'triple_threat' || type === 'pick_and_roll');
+      var isMixedType = (type === 'read_react' || type === 'double_team_trap' || type === 'triple_threat' || type === 'pick_and_roll');
       var sit = context.situation || null;
       var sitParams = (sit && sit.params) || {};
+      var isDrivingType = (type === 'drive' || type === 'pick_and_roll' || type === 'triple_threat' || sitParams.useDrivingEngine === true);
       var fbVariant = sitParams.fbVariant || (sitParams.hasTrailer ? '2v1' : (context.fromSteal ? '1v0' : '2v1'));
       var defVariant = sitParams.defVariant || '1v1_duel';
       var diffMeta = context.difficultyMeta || null;
@@ -53,28 +54,21 @@
           '</div>';
       }
 
-      var actionHtml = '';
-      if (type === 'triple_threat' || type === 'pick_and_roll') {
-        actionHtml =
-          '<div class="km-action-bar">' +
-            '<button id="km-def-action-btn" class="btn btn-cyan btn-block">' +
-              (type === 'pick_and_roll' ? '⚡ ATACAR O BLOQUEIO' : '⚡ DRIBLAR 1v1') +
-            '</button>' +
-          '</div>';
-      }
-
       var isEuroGestureMode = (type === 'fastbreak' && fbVariant === '1v1_euro');
       var dunkUnlocked = Boolean(NSB.match.dunkHelper && NSB.match.dunkHelper.isUnlocked(skills));
-      var hasGestureHintPad = (type === 'defense' || type === 'drive' || type === 'fastbreak' || (type === 'open_layup' && dunkUnlocked));
+      var hasGestureHintPad = (type === 'defense' || isDrivingType || type === 'fastbreak' || (type === 'open_layup' && dunkUnlocked));
 
-      var padIcon = (type === 'defense' || type === 'drive' || isEuroGestureMode)
+      var padIcon = (type === 'defense' || isDrivingType || isEuroGestureMode)
         ? '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M9 8l-4 4 4 4M15 8l4 4-4 4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
         : '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="9" r="3"/><path d="M12 12v8M8 16l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
+      var drivingPadHint = type === 'pick_and_roll'
+        ? '⬅➡ BLOQUEIO · ⬆ SPLIT · ↓ LANÇAR/PASSAR'
+        : '⬅➡ CROSSOVER · ⬆ PENETRAR · ↓ LANÇAR/PASSAR';
       var padSubHint = type === 'defense'
         ? '<span id="km-thumb-hint" class="km-thumb-hint">ARRASTA: MOVER · TOCA: ROUBAR / ABAFAR</span>'
-        : (type === 'drive'
-          ? '<span id="km-thumb-hint" class="km-thumb-hint">⬅➡ CROSSOVER · ⬆ PENETRAR · ↓ PULL-UP</span>'
+        : (isDrivingType
+          ? '<span id="km-thumb-hint" class="km-thumb-hint">' + drivingPadHint + '</span>'
           : (isEuroGestureMode
             ? '<span id="km-thumb-hint" class="km-thumb-hint">⬅➡ SWIPE: EURO-STEP · ↓ ARRASTA: PULL-UP</span>'
             : (hasGestureHintPad
@@ -102,13 +96,14 @@
             '<div class="km-thumb-ring">' + padIcon + '</div>' +
             padSubHint +
           '</div>' +
-          actionHtml +
         '</div>';
 
       var canvas = containerEl.querySelector('#km-canvas');
       var ctx = R.setupCanvas(canvas);
       var thumbPad = containerEl.querySelector('#km-thumb-pad');
       var thumbHintEl = containerEl.querySelector('#km-thumb-hint');
+      var overlayEl = containerEl.querySelector('.km-overlay');
+      var courtTheme = (R.buildCourtTheme && typeof R.buildCourtTheme === 'function') ? R.buildCourtTheme(context) : null;
 
       // Safe setPointerCapture wrapper so synthetic forwarded events from thumbPad never throw
       var origCapture = canvas.setPointerCapture;
@@ -174,8 +169,45 @@
       var bannerColor = '#FACC15';
       var spin = { x: 0, y: (type === 'shoot3' || type === 'open_3') ? 0.32 : 0.06 };
 
+      var shakeTime = 0;
+      var shakeDur = 0.001;
+      var shakeAmp = 0;
+
+      function triggerShake(amp, dur) {
+        var nextAmp = Math.max(1, Math.min(7, Number(amp) || 1));
+        var nextDur = Math.max(0.06, Math.min(0.35, Number(dur) || 0.06));
+        if (shakeTime > 0) {
+          shakeAmp = Math.max(shakeAmp, nextAmp);
+          shakeDur = Math.max(shakeDur, nextDur);
+          shakeTime = Math.max(shakeTime, nextDur);
+        } else {
+          shakeAmp = nextAmp;
+          shakeDur = nextDur;
+          shakeTime = nextDur;
+        }
+      }
+
+      var scCfg = (context.shotClock && typeof context.shotClock === 'object' && context.shotClock.duration > 0) ? context.shotClock : null;
+      var scRemaining = scCfg ? Number(scCfg.duration) : null;
+      var scIsBuzzer = Boolean(scCfg && scCfg.isBuzzerBeater);
+      var scLabel = (scCfg && scCfg.label) ? String(scCfg.label) : (scIsBuzzer ? 'BUZZER' : '24s');
+      var scExpired = false;
+      var scLastTickInt = scRemaining !== null ? Math.ceil(scRemaining) : null;
+      var ballReleased = false;
+
       function finishMoment(result, banner, bColor) {
         if (finished || destroyed) return;
+        if (overlayEl && overlayEl.classList) overlayEl.classList.remove('km-shotclock-urgent');
+        if (scCfg && ballReleased && result && result.success && (scExpired || (scIsBuzzer && scRemaining <= 1.2))) {
+          result.buzzerBeater = true;
+          if (typeof result.ratingDelta === 'number') result.ratingDelta += 0.35;
+          banner = '🚨 BUZZER BEATER!!';
+          bColor = '#FACC15';
+          triggerShake(5.5, 0.26);
+          if (R.spawnBurst && typeof R.spawnBurst === 'function') {
+            R.spawnBurst(particles, R.HOOP_X, R.projectY(R.HOOP_Y, R.RIM_Z), '#FACC15', 30);
+          }
+        }
         finished = true;
         bannerText = banner || (result.success ? 'SUCESSO!' : 'FALHADO!');
         bannerColor = bColor || (result.quality === 'perfect' ? '#FACC15' : (result.success ? '#16A34A' : '#DC2626'));
@@ -221,6 +253,14 @@
         energyFactor: 0.62 + (energy / 100) * 0.45,
         audio: NSB.core.audio,
         particles: particles,
+        courtTheme: courtTheme,
+        hotHand: Boolean(context.hotHand),
+        competition: context.competition || 'league',
+        homeColor: context.homeColor || '#F2541B',
+        awayColor: context.awayColor || '#1E5EFF',
+        homeShort: context.homeShort || '',
+        awayShort: context.awayShort || '',
+        playerPosition: context.playerPosition || 'SF',
         clutch: Boolean(context.clutch),
         fromSteal: Boolean(context.fromSteal),
         difficulty: context.difficulty || 2,
@@ -228,7 +268,12 @@
         inBonus: Boolean(context.inBonus),
         situationParams: sitParams,
         situationLabel: badgeLabel,
-        actionBtn: containerEl.querySelector('#km-def-action-btn'),
+        shotClock: scCfg,
+        markBallReleased: function () { ballReleased = true; },
+        getShotClockRemaining: function () { return scRemaining; },
+        isShotClockExpired: function () { return scExpired; },
+        triggerShake: triggerShake,
+        actionBtn: null,
         stealBtn: null,
         getSpin: function () { return spin; },
         isFinished: function () { return finished; },
@@ -237,7 +282,9 @@
       };
 
       var modeHandler;
-      if (isShotType) {
+      if (isDrivingType) {
+        modeHandler = NSB.match.modes.driving(env);
+      } else if (isShotType) {
         modeHandler = NSB.match.modes.shooting(env);
       } else if (isMixedType) {
         modeHandler = NSB.match.modes.mixedAttack(env);
@@ -245,10 +292,36 @@
         modeHandler = NSB.match.modes.fastbreak(env);
       } else if (type === 'pass') {
         modeHandler = NSB.match.modes.passing(env);
-      } else if (type === 'drive') {
-        modeHandler = NSB.match.modes.driving(env);
       } else {
         modeHandler = NSB.match.modes.defense(env);
+      }
+
+      function drawShotClock(ts) {
+        if (!scCfg || scRemaining === null) return;
+        var x = R.W - 62;
+        var y = 8;
+        var w = 52;
+        var h = 22;
+        var urgent = scExpired || scRemaining <= 2.5;
+        ctx.save();
+        ctx.fillStyle = '#0F1722';
+        ctx.fillRect(x, y, w, h);
+        var pulse = urgent ? (0.55 + 0.45 * Math.abs(Math.sin((ts || 0) / 130))) : 1;
+        ctx.globalAlpha = pulse;
+        ctx.strokeStyle = urgent ? '#EF4444' : '#F59E0B';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x + 0.75, y + 0.75, w - 1.5, h - 1.5);
+        ctx.globalAlpha = 1;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        var displaySec = scExpired ? 0 : Math.max(0, scRemaining);
+        ctx.fillStyle = urgent ? '#EF4444' : '#F8FAFC';
+        ctx.font = '700 12px "SF Mono", ui-monospace, Menlo, Consolas, monospace';
+        ctx.fillText(displaySec.toFixed(1), x + w / 2, y + 8.5);
+        ctx.fillStyle = urgent ? '#FCA5A5' : '#F59E0B';
+        ctx.font = '700 6px system-ui, -apple-system, sans-serif';
+        ctx.fillText(scLabel, x + w / 2, y + 17.5);
+        ctx.restore();
       }
 
       function loop(ts) {
@@ -257,10 +330,68 @@
         var dt = Math.min(0.04, (ts - lastTs) / 1000);
         lastTs = ts;
 
+        if (scCfg && !finished && !scExpired) {
+          scRemaining = Math.max(0, scRemaining - dt);
+          if (overlayEl && overlayEl.classList) {
+            overlayEl.classList.toggle('km-shotclock-urgent', scRemaining <= 2.5 && !ballReleased);
+          }
+          if (!ballReleased) {
+            var tickInt = Math.ceil(scRemaining);
+            if (tickInt < scLastTickInt && tickInt >= 1 && tickInt <= 3) {
+              if (NSB.core.audio && NSB.core.audio.clockTick) NSB.core.audio.clockTick();
+              scLastTickInt = tickInt;
+            }
+          }
+          if (scRemaining <= 0) {
+            scExpired = true;
+            if (NSB.core.audio && NSB.core.audio.buzzer) NSB.core.audio.buzzer();
+            triggerShake(4.2, 0.22);
+            if (!ballReleased) {
+              finishMoment(
+                {
+                  success: false,
+                  quality: 'miss',
+                  points: 0,
+                  made2: 0,
+                  made3: 0,
+                  assist: 0,
+                  steal: 0,
+                  block: 0,
+                  rebound: 0,
+                  drive: 0,
+                  turnover: !scIsBuzzer,
+                  shotClockViolation: !scIsBuzzer,
+                  buzzerExpired: scIsBuzzer,
+                  ratingDelta: scIsBuzzer ? -0.22 : -0.45,
+                  commentary: scIsBuzzer
+                    ? '🚨 SOOU A BUZINA! Não lançaste a tempo do fim do período!'
+                    : '⏱️ VIOLAÇÃO DOS 24 SEGUNDOS! O relógio expirou antes do lançamento!'
+                },
+                scIsBuzzer ? '🚨 SOOU A BUZINA!' : '⏱️ 24s ESGOTADOS!',
+                '#EF4444'
+              );
+            }
+          }
+        }
+
         R.updateParticles(particles, dt);
         modeHandler.update(dt);
+
+        shakeTime = Math.max(0, shakeTime - dt);
+        var shaking = shakeTime > 0;
+        if (shaking) {
+          var damp = shakeDur > 0 ? (shakeTime / shakeDur) : 0;
+          var mag = shakeAmp * Math.max(0.15, damp);
+          var sx = (Math.random() * 2 - 1) * mag;
+          var sy = (Math.random() * 2 - 1) * mag;
+          ctx.save();
+          ctx.translate(sx, sy);
+        }
         modeHandler.draw();
         R.drawParticles(ctx, particles);
+        if (shaking) ctx.restore();
+
+        drawShotClock(ts);
         if (bannerText) R.drawBanner(ctx, bannerText, bannerColor);
 
         rafId = requestAnimationFrame(loop);

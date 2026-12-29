@@ -1,14 +1,15 @@
 (function (NSB) {
   'use strict';
 
-  // Exact FIBA-proportioned Half-Court (340 x 312 logical px)
+  // Exact FIBA-proportioned Half-Court extended to portrait mobile (340 x 436 logical px)
   // Top 44px gives headroom for the 2.5D elevated glass backboard & high-arc shots
   var W = 340;
-  var H = 312;
+  var H = 436;
   var COURT_LEFT = 12;
   var COURT_RIGHT = 328;
   var BASELINE_Y = 44;
   var HALFCOURT_Y = 304;
+  var COURT_BOTTOM = 426;
 
   // 2.5D Projection: screenY = floorY - z * Z_SCALE
   var Z_SCALE = 0.52;
@@ -43,6 +44,136 @@
     return y - (z || 0) * Z_SCALE;
   }
 
+  function parseHexColor(hex) {
+    if (typeof hex !== 'string') return null;
+    var raw = hex.replace(/^\s+|\s+$/g, '').replace(/^#/, '');
+    if (raw.length === 3) {
+      raw = raw.charAt(0) + raw.charAt(0) + raw.charAt(1) + raw.charAt(1) + raw.charAt(2) + raw.charAt(2);
+    }
+    if (!/^[0-9a-fA-F]{6}$/.test(raw)) return null;
+    return {
+      r: parseInt(raw.slice(0, 2), 16),
+      g: parseInt(raw.slice(2, 4), 16),
+      b: parseInt(raw.slice(4, 6), 16)
+    };
+  }
+
+  function rgbToHex(rgb) {
+    function toHex(v) {
+      var h = clamp(Math.round(v), 0, 255).toString(16);
+      return h.length < 2 ? '0' + h : h;
+    }
+    return '#' + toHex(rgb.r) + toHex(rgb.g) + toHex(rgb.b);
+  }
+
+  function rgbaString(rgb, alpha) {
+    return 'rgba(' + Math.round(rgb.r) + ', ' + Math.round(rgb.g) + ', ' + Math.round(rgb.b) + ', ' + alpha + ')';
+  }
+
+  function rgbLuminance(rgb) {
+    return 0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b;
+  }
+
+  function scaleRgb(rgb, factor) {
+    return {
+      r: clamp(rgb.r * factor, 0, 255),
+      g: clamp(rgb.g * factor, 0, 255),
+      b: clamp(rgb.b * factor, 0, 255)
+    };
+  }
+
+  function clampLuminance(rgb, minLum, maxLum) {
+    var lum = rgbLuminance(rgb);
+    if (lum > maxLum && lum > 0) {
+      return scaleRgb(rgb, maxLum / lum);
+    }
+    if (lum < minLum) {
+      var k = (minLum - lum) / Math.max(1, 255 - lum);
+      return {
+        r: rgb.r + (255 - rgb.r) * k,
+        g: rgb.g + (255 - rgb.g) * k,
+        b: rgb.b + (255 - rgb.b) * k
+      };
+    }
+    return { r: rgb.r, g: rgb.g, b: rgb.b };
+  }
+
+  function normalizeCompetition(competition) {
+    if (typeof competition !== 'string') return '';
+    return competition.replace(/^\s+|\s+$/g, '').toLowerCase().replace(/[\s-]+/g, '_');
+  }
+
+  function buildCourtTheme(context) {
+    var info = context || {};
+    var comp = normalizeCompetition(info.competition);
+    var theme;
+
+    if (comp === 'euroleague') {
+      theme = {
+        apronOuter: '#12141B',
+        apronInner: '#262B36',
+        paintFill: 'rgba(76, 42, 26, 0.92)',
+        centerFill: 'rgba(232, 93, 4, 0.26)',
+        centerRing: '#FAF7F0',
+        watermark: 'EUROLEAGUE'
+      };
+    } else if (comp === 'eurocup') {
+      theme = {
+        apronOuter: '#101B24',
+        apronInner: '#183646',
+        paintFill: 'rgba(19, 60, 77, 0.92)',
+        centerFill: 'rgba(14, 165, 233, 0.24)',
+        centerRing: '#FAF7F0',
+        watermark: 'EUROCUP'
+      };
+    } else if (comp === 'fiba_bcl' || comp === 'fiba_europe_cup') {
+      theme = {
+        apronOuter: '#10192E',
+        apronInner: '#1E335E',
+        paintFill: 'rgba(26, 46, 90, 0.94)',
+        centerFill: 'rgba(245, 158, 11, 0.24)',
+        centerRing: '#FAF7F0',
+        watermark: comp === 'fiba_bcl' ? 'FIBA BCL' : 'EUROPE CUP'
+      };
+    } else if (comp === 'fiba_eurobasket' || comp === 'fiba_world_cup' || comp === 'fiba_olympics' || comp === 'fiba_windows' || comp === 'intl') {
+      var intlWatermark = 'FIBA';
+      if (comp === 'fiba_eurobasket') intlWatermark = 'EUROBASKET';
+      else if (comp === 'fiba_world_cup') intlWatermark = 'WORLD CUP';
+      else if (comp === 'fiba_olympics') intlWatermark = 'OLYMPICS';
+      theme = {
+        apronOuter: '#0D1B38',
+        apronInner: '#142B52',
+        paintFill: 'rgba(22, 56, 107, 0.94)',
+        centerFill: 'rgba(250, 204, 21, 0.24)',
+        centerRing: '#FAF7F0',
+        watermark: intlWatermark
+      };
+    } else {
+      // Domestic clubs: darkened home primary for the lane, deeper shade for the apron border
+      var primary = parseHexColor(info.homeColor) || { r: 30, g: 50, b: 74 };
+      var safePrimary = clampLuminance(primary, 24, 88);
+      var paintRgb = scaleRgb(safePrimary, 0.82);
+      var apronRgb = scaleRgb(safePrimary, 0.42);
+      var secondary = parseHexColor(info.homeSecondary);
+      var centerRgb = secondary
+        ? clampLuminance(secondary, 20, 110)
+        : scaleRgb(safePrimary, 1.25);
+      var shortName = info.homeShort != null
+        ? String(info.homeShort).replace(/[^0-9A-Za-zÀ-ÿ ._-]/g, '').replace(/^\s+|\s+$/g, '').slice(0, 12).toUpperCase()
+        : '';
+      theme = {
+        apronOuter: '#182433',
+        apronInner: rgbToHex(apronRgb),
+        paintFill: rgbaString(paintRgb, 0.86),
+        centerFill: rgbaString(centerRgb, secondary ? 0.32 : 0.26),
+        centerRing: '#FAF7F0',
+        watermark: shortName
+      };
+    }
+
+    return theme;
+  }
+
   NSB.match.renderer = {
     W: W,
     H: H,
@@ -50,6 +181,7 @@
     COURT_RIGHT: COURT_RIGHT,
     BASELINE_Y: BASELINE_Y,
     HALFCOURT_Y: HALFCOURT_Y,
+    COURT_BOTTOM: COURT_BOTTOM,
     Z_SCALE: Z_SCALE,
     HOOP_X: HOOP_X,
     HOOP_Y: HOOP_Y,
@@ -64,6 +196,7 @@
     clamp: clamp,
     dist: dist,
     projectY: projectY,
+    buildCourtTheme: buildCourtTheme,
 
     setupCanvas: function (canvas) {
       var dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -82,27 +215,43 @@
       };
     },
 
-    drawHalfCourt: function (ctx) {
-      // Arena dark apron behind baseline
-      ctx.fillStyle = '#182433';
+    drawHalfCourt: function (ctx, courtTheme) {
+      var classicTheme = {
+        apronOuter: '#182433',
+        apronInner: '#1E334A',
+        paintFill: 'rgba(30, 50, 74, 0.88)',
+        centerFill: 'rgba(30, 50, 74, 0.26)',
+        centerRing: '#FAF7F0',
+        watermark: ''
+      };
+      var t = courtTheme || {};
+      var apronOuter = t.apronOuter || classicTheme.apronOuter;
+      var apronInner = t.apronInner || classicTheme.apronInner;
+      var paintFill = t.paintFill || classicTheme.paintFill;
+      var centerFill = t.centerFill || classicTheme.centerFill;
+      var centerRing = t.centerRing || classicTheme.centerRing;
+      var watermark = t.watermark || '';
+
+      // Arena dark apron behind baseline & extended portrait lower court
+      ctx.fillStyle = apronOuter;
       ctx.fillRect(0, 0, W, H);
 
       // Court apron border around hardwood
-      ctx.fillStyle = '#1E334A';
-      ctx.fillRect(4, BASELINE_Y - 8, W - 8, H - BASELINE_Y + 4);
+      ctx.fillStyle = apronInner;
+      ctx.fillRect(4, BASELINE_Y - 8, W - 8, COURT_BOTTOM - BASELINE_Y + 12);
 
-      // Hardwood floor inside boundary
+      // Hardwood floor inside boundary (continuous to COURT_BOTTOM)
       ctx.fillStyle = '#D99B58';
-      ctx.fillRect(COURT_LEFT, BASELINE_Y, COURT_RIGHT - COURT_LEFT, HALFCOURT_Y - BASELINE_Y);
+      ctx.fillRect(COURT_LEFT, BASELINE_Y, COURT_RIGHT - COURT_LEFT, COURT_BOTTOM - BASELINE_Y);
 
       // Crisp horizontal wooden planks
       ctx.fillStyle = 'rgba(168, 102, 38, 0.2)';
-      for (var y = BASELINE_Y; y < HALFCOURT_Y; y += 14) {
+      for (var y = BASELINE_Y; y < COURT_BOTTOM; y += 14) {
         ctx.fillRect(COURT_LEFT, y, COURT_RIGHT - COURT_LEFT, 6);
       }
       ctx.strokeStyle = 'rgba(116, 68, 22, 0.16)';
       ctx.lineWidth = 1;
-      for (var y2 = BASELINE_Y; y2 < HALFCOURT_Y; y2 += 14) {
+      for (var y2 = BASELINE_Y; y2 < COURT_BOTTOM; y2 += 14) {
         ctx.beginPath();
         ctx.moveTo(COURT_LEFT, y2);
         ctx.lineTo(COURT_RIGHT, y2);
@@ -115,15 +264,27 @@
       var keyLeft = HOOP_X - keyW / 2;
       var ftY = BASELINE_Y + keyH; // 162
 
-      ctx.fillStyle = 'rgba(30, 50, 74, 0.88)';
+      ctx.fillStyle = paintFill;
       ctx.fillRect(keyLeft, BASELINE_Y, keyW, keyH);
+
+      // Soft center-circle tint at the portrait half-court line
+      ctx.fillStyle = centerFill;
+      ctx.beginPath();
+      ctx.arc(HOOP_X, HALFCOURT_Y, 36, 0, Math.PI * 2);
+      ctx.fill();
 
       // Court markings
       ctx.strokeStyle = '#FAF7F0';
       ctx.lineWidth = 2.2;
 
-      // Outer court lines
-      ctx.strokeRect(COURT_LEFT, BASELINE_Y, COURT_RIGHT - COURT_LEFT, HALFCOURT_Y - BASELINE_Y);
+      // Outer court lines extend from baseline down to COURT_BOTTOM
+      ctx.strokeRect(COURT_LEFT, BASELINE_Y, COURT_RIGHT - COURT_LEFT, COURT_BOTTOM - BASELINE_Y);
+
+      // Half-court line cleanly across y = HALFCOURT_Y
+      ctx.beginPath();
+      ctx.moveTo(COURT_LEFT, HALFCOURT_Y);
+      ctx.lineTo(COURT_RIGHT, HALFCOURT_Y);
+      ctx.stroke();
 
       // Paint rectangle + lane rebound hash marks
       ctx.strokeRect(keyLeft, BASELINE_Y, keyW, keyH);
@@ -162,10 +323,36 @@
       ctx.lineTo(W - THREE_CORNER_X, BASELINE_Y);
       ctx.stroke();
 
-      // Half-court center circle (top half)
+      // Full center circle ring at half-court
+      ctx.strokeStyle = centerRing;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(HOOP_X, HALFCOURT_Y, 36, Math.PI, Math.PI * 2, false);
+      ctx.arc(HOOP_X, HALFCOURT_Y, 36, 0, Math.PI * 2, false);
       ctx.stroke();
+
+      // Subtle centered watermark inside the center circle
+      if (watermark) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(HOOP_X, HALFCOURT_Y, 32, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.globalAlpha = 0.18;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        var fontFamily = '"Barlow Condensed", "Impact", sans-serif';
+        var fontSize = 12;
+        ctx.font = '900 ' + fontSize + 'px ' + fontFamily;
+        if (ctx.measureText) {
+          var tw = ctx.measureText(String(watermark)).width;
+          if (tw > 56) {
+            fontSize = Math.max(6.5, fontSize * (56 / tw));
+            ctx.font = '900 ' + fontSize.toFixed(1) + 'px ' + fontFamily;
+          }
+        }
+        ctx.fillText(String(watermark), HOOP_X, HALFCOURT_Y + 0.5);
+        ctx.restore();
+      }
 
       // Subtle floor shadow directly under the hoop & backboard
       ctx.fillStyle = 'rgba(10, 16, 26, 0.25)';
@@ -399,6 +586,65 @@
         } else {
           this.drawHoopAndNet(ctx, netRipple, true);
         }
+      }
+    },
+
+    drawBallTrail: function (ctx, trail, opts) {
+      if (!ctx || !trail || trail.length < 2) return;
+      var o = opts || {};
+      var hot = !!o.hotHand;
+      var maxRadius = o.maxRadius || (hot ? 9.5 : 6.2);
+      var baseColor = o.color || (hot ? '#F97316' : '#F26419');
+      ctx.save();
+      ctx.globalCompositeOperation = hot ? 'lighter' : 'source-over';
+      for (var i = 0; i < trail.length; i++) {
+        var pt = trail[i];
+        if (!pt) continue;
+        var t = (i + 1) / trail.length;
+        var py = typeof pt.z === 'number' ? projectY(pt.y, pt.z) : pt.y;
+        var r = Math.max(0.5, maxRadius * Math.pow(t, 1.35));
+        if (hot) {
+          var glowR = r * 1.85;
+          var grad = ctx.createRadialGradient(pt.x, py, 0, pt.x, py, glowR);
+          grad.addColorStop(0, 'rgba(250, 204, 21, ' + (0.58 * t).toFixed(3) + ')');
+          grad.addColorStop(0.45, 'rgba(249, 115, 22, ' + (0.42 * t).toFixed(3) + ')');
+          grad.addColorStop(1, 'rgba(249, 115, 22, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(pt.x, py, glowR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = i % 2 === 0 ? '#F97316' : '#FACC15';
+          ctx.globalAlpha = 0.22 + 0.58 * t;
+          ctx.beginPath();
+          ctx.arc(pt.x, py, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        } else {
+          ctx.globalAlpha = 0.1 + 0.38 * t;
+          ctx.fillStyle = baseColor;
+          ctx.beginPath();
+          ctx.arc(pt.x, py, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    },
+
+    spawnFlameParticles: function (particles, x, y, count) {
+      if (!particles) return;
+      var room = 160 - particles.length;
+      if (room <= 0) return;
+      var n = Math.min(count || 8, room);
+      for (var i = 0; i < n; i++) {
+        particles.push({
+          x: x + (Math.random() - 0.5) * 10,
+          y: y + (Math.random() - 0.5) * 10,
+          vx: (Math.random() - 0.5) * 36,
+          vy: -(28 + Math.random() * 64),
+          size: 1.8 + Math.random() * 2.6,
+          life: 1,
+          color: i % 2 === 0 ? '#F97316' : '#FACC15'
+        });
       }
     },
 

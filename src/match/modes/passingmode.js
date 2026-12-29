@@ -18,27 +18,91 @@
     var audio = env.audio;
     var passSkill = env.skills.passing;
 
-    var origins = [
-      { x: 170, y: 248 },
-      { x: 64, y: 212 },
-      { x: 276, y: 212 }
-    ];
-    var passer = origins[Math.floor(Math.random() * origins.length)];
-
     var sp = env.situationParams || {};
+    var passVariant = sp.passVariant || 'passing';
     var defSpdMult = sp.defSpeedMult || 1.0;
     var passDefsCount = typeof sp.passDefsCount === 'number' ? sp.passDefsCount : 2;
     var catchBonus = sp.catchRadiusBonus || 0;
+    var defRatingStep = (env.oppRating - 50) * 0.03;
 
-    var teammates = [
-      { id: 'safe', label: 'C1', x: 74, y: 158, vx: 26, vy: -10, minX: 46, maxX: 138, minY: 96, maxY: 186, alley: false, jumpZ: 0 },
-      { id: 'alley', label: '★', x: 252, y: 112, vx: -38, vy: -14, minX: 146, maxX: 280, minY: 76, maxY: 142, alley: true, jumpZ: 0 }
-    ];
-    var passDefs = [
-      { x: 118, y: 186, curX: 118, curY: 186, phase: 0.4, amp: 26, speed: (1.9 + (env.oppRating - 50) * 0.03) * defSpdMult, jumpZ: 0 }
-    ];
-    if (passDefsCount >= 2) {
-      passDefs.push({ x: 214, y: 152, curX: 214, curY: 152, phase: 2.1, amp: 34, speed: (2.1 + (env.oppRating - 50) * 0.035) * defSpdMult, jumpZ: 0 });
+    var passer;
+    var teammates;
+    var passDefs;
+
+    function makeTeammate(id, label, x, y, vx, vy, halfX, halfY, alley) {
+      return {
+        id: id, label: label, x: x, y: y, vx: vx, vy: vy,
+        minX: Math.max(16, x - halfX), maxX: Math.min(R.W - 16, x + halfX),
+        minY: Math.max(R.BASELINE_Y + 12, y - halfY), maxY: Math.min(R.HALFCOURT_Y - 14, y + halfY),
+        chaseSpeed: 86 + Math.random() * 14,
+        scatterX: (Math.random() - 0.5) * 18,
+        scatterY: (Math.random() - 0.5) * 14,
+        alley: Boolean(alley), jumpZ: 0
+      };
+    }
+
+    function makeDefender(x, y, phase, amp, speedMult, dir, scatterX, scatterY) {
+      return {
+        x: x, y: y, curX: x, curY: y,
+        phase: phase, amp: amp, dir: dir || 1,
+        speed: (speedMult + defRatingStep) * defSpdMult,
+        scatterX: scatterX || 0, scatterY: scatterY || 0,
+        jumpZ: 0
+      };
+    }
+
+    if (passVariant === 'hi_lo') {
+      // 3v3 Hi-Lo interior entry: high-post passer, sealing big man, weakside cutter & wing.
+      passer = { x: 170, y: 224 };
+      teammates = [
+        makeTeammate('hi_lo_big', '★', 170, 114, 10, 2, 16, 14, true),
+        makeTeammate('hi_lo_cutter', 'C1', 82, 136, 24, -12, 32, 30, false),
+        makeTeammate('hi_lo_wing', '3PT', 48, 186, 8, 5, 25, 18, false)
+      ];
+      passDefs = [
+        makeDefender(170, 146, 0.6, 15, 2.0, 1, 0, 0),
+        makeDefender(118, 160, 2.2, 24, 1.85, 1, 6, 2),
+        makeDefender(76, 174, 4.0, 18, 1.7, 1, -5, 3)
+      ];
+    } else if (passVariant === 'skip_zone') {
+      // 4v4 skip pass vs shifting 2-3 zone: strongside wing passer, weakside 3PT/wing/corner + dunker spot.
+      var leftSide = Math.random() < 0.5;
+      var sideDir = leftSide ? 1 : -1;
+      var courtMirror = function (x) { return leftSide ? x : R.W - x; };
+      passer = { x: leftSide ? 56 : 284, y: 198 };
+      teammates = [
+        makeTeammate('zone_corner', '3PT', courtMirror(306), 82, 4 * sideDir, 3, 12, 10, false),
+        makeTeammate('zone_wing', 'C1', courtMirror(272), 166, -18 * sideDir, -8, 26, 26, false),
+        makeTeammate('zone_dunker', '★', courtMirror(170), 108, 10 * sideDir, -6, 18, 16, true)
+      ];
+      var pair1Speed = 1.9;
+      var pair2Speed = 1.6;
+      passDefs = [
+        makeDefender(courtMirror(112), 196, 0.4, 22, pair1Speed, sideDir, 8, 0),
+        makeDefender(courtMirror(192), 190, 0.4, 22, pair1Speed, sideDir, -8, 0),
+        makeDefender(courtMirror(104), 134, 2.5, 18, pair2Speed, sideDir, 6, 2),
+        makeDefender(courtMirror(198), 124, 2.5, 18, pair2Speed, sideDir, -6, 2)
+      ];
+    } else {
+      var origins = [
+        { x: 170, y: 248 },
+        { x: 64, y: 212 },
+        { x: 276, y: 212 }
+      ];
+      passer = origins[Math.floor(Math.random() * origins.length)];
+      teammates = [
+        { id: 'safe', label: 'C1', x: 74, y: 158, vx: 26, vy: -10, minX: 46, maxX: 138, minY: 96, maxY: 186, alley: false, jumpZ: 0, chaseSpeed: 92, scatterX: 5, scatterY: -3 },
+        { id: 'alley', label: '★', x: 252, y: 112, vx: -38, vy: -14, minX: 146, maxX: 280, minY: 76, maxY: 142, alley: true, jumpZ: 0, chaseSpeed: 96, scatterX: -5, scatterY: -4 }
+      ];
+      passDefs = [];
+      if (passDefsCount >= 1) {
+        passDefs.push(makeDefender(118, 186, 0.4, 26, 1.9, 1, 6, 2));
+      }
+      if (passDefsCount >= 2) {
+        var defaultDef2 = makeDefender(214, 152, 2.1, 34, 2.1, 1, -6, 2);
+        defaultDef2.speed = (2.1 + (env.oppRating - 50) * 0.035) * defSpdMult;
+        passDefs.push(defaultDef2);
+      }
     }
 
     var pDrag = { active: false, sx: 0, sy: 0, cx: 0, cy: 0, movedDist: 0 };
@@ -54,6 +118,99 @@
     var netRipple = 0;
     var clockMs = 0;
     var previewLaunch = null;
+
+    var looseBall = NSB.match.looseBall;
+    var scramble = NSB.match.looseBall ? NSB.match.looseBall.createScramble() : null;
+    var scrambleActive = false;
+    var scrambleTimer = 0;
+    var scrambleDuration = 0.65;
+    var pendingOutcome = null;
+
+    function updateLooseBallScramble(dt) {
+      if (!looseBall || !scramble || typeof looseBall.updateScramble !== 'function') return;
+      var actors = [];
+      teammates.forEach(function (tm) { actors.push({ ref: tm, team: 'off', speed: 98 }); });
+      passDefs.forEach(function (d) { actors.push({ ref: d, team: 'def', speed: 106, useCurXY: true }); });
+      looseBall.updateScramble(scramble, pBall, actors, dt, { audio: audio, particles: env.particles });
+    }
+
+    function isScrambleRecovered() {
+      if (!scramble) return false;
+      if (scramble.secured || scramble.securedBy || scramble.recovered || scramble.recoveredBy || scramble.resolved || scramble.done) return true;
+      if (looseBall && typeof looseBall.isSecured === 'function' && looseBall.isSecured(scramble)) return true;
+      if (looseBall && typeof looseBall.hasSecured === 'function' && looseBall.hasSecured(scramble)) return true;
+      var nearBall = false;
+      teammates.forEach(function (tm) {
+        if (!nearBall && R.dist(tm.x, tm.y, pBall.x, pBall.y) < 14) nearBall = true;
+      });
+      passDefs.forEach(function (d) {
+        if (!nearBall && R.dist(d.curX, d.curY, pBall.x, pBall.y) < 14) nearBall = true;
+      });
+      return nearBall && pBall.z < 40;
+    }
+
+    function steerTeammateToLooseBall(tm, dt) {
+      var tx = pBall.x + (tm.scatterX || 0);
+      var ty = pBall.y + (tm.scatterY || 0);
+      if (looseBall && scramble && typeof looseBall.getChaseTarget === 'function') {
+        var chase = looseBall.getChaseTarget(scramble, tm, pBall);
+        if (chase && typeof chase.x === 'number' && typeof chase.y === 'number') {
+          tx = chase.x;
+          ty = chase.y;
+        }
+      }
+      var dx = tx - tm.x;
+      var dy = ty - tm.y;
+      var d = Math.hypot(dx, dy);
+      if (d > 0.001) {
+        var step = Math.min(d, (tm.chaseSpeed || 88) * dt);
+        tm.x += (dx / d) * step;
+        tm.y += (dy / d) * step;
+      }
+      tm.x = R.clamp(tm.x, 16, R.W - 16);
+      tm.y = R.clamp(tm.y, R.BASELINE_Y + 10, R.HALFCOURT_Y - 12);
+    }
+
+    function steerDefenderToLooseBall(d, dt) {
+      var tx = pBall.x + (d.scatterX || 0);
+      var ty = pBall.y + (d.scatterY || 0);
+      if (looseBall && scramble && typeof looseBall.getChaseTarget === 'function') {
+        var chase = looseBall.getChaseTarget(scramble, d, pBall);
+        if (chase && typeof chase.x === 'number' && typeof chase.y === 'number') {
+          tx = chase.x;
+          ty = chase.y;
+        }
+      }
+      var dx = tx - d.curX;
+      var dy = ty - d.curY;
+      var dist = Math.hypot(dx, dy);
+      if (dist > 0.001) {
+        var step = Math.min(dist, (d.chaseSpeed || 84) * dt);
+        d.curX += (dx / dist) * step;
+        d.curY += (dy / dist) * step;
+      }
+      d.curX = R.clamp(d.curX, 16, R.W - 16);
+      d.curY = R.clamp(d.curY, R.BASELINE_Y + 10, R.HALFCOURT_Y - 12);
+    }
+
+    function startDeflectionScramble(outcome, banner, color) {
+      if (scrambleActive || pendingOutcome || env.isFinished()) return;
+      pendingOutcome = { result: outcome, banner: banner, color: color };
+      scrambleActive = true;
+      scrambleTimer = 0;
+      pBall.flying = true;
+      pBall.vx = -pBall.vx * 0.35 + (Math.random() - 0.5) * 60;
+      pBall.vy = pBall.vy * 0.25 + 45;
+      pBall.vz = 55;
+      pBall.x = R.clamp(pBall.x, 14, R.W - 14);
+      pBall.y = R.clamp(pBall.y, R.BASELINE_Y + 8, R.H - 14);
+      if (looseBall && scramble) {
+        if (typeof looseBall.activate === 'function') {
+          looseBall.activate(scramble, pBall, 'deflection');
+        }
+      }
+      if (env.triggerShake) env.triggerShake(3.2, 0.14);
+    }
 
     env.setStatus('Passe automático: arrasta na direção do corte! Volta ao início para cancelar.');
 
@@ -85,6 +242,7 @@
       if (PH.isCancelZone(dx, dy, moved)) return;
       var l = PH.computeAutoPassLaunch(passer, dx, dy, teammates, passDefs, 140, null, prevTm);
       if (!l) return;
+      env.markBallReleased && env.markBallReleased();
       pBall.flying = true;
       pBall.vx = l.vx; pBall.vy = l.vy; pBall.vz = l.vz;
       pBall.styleId = l.style.id;
@@ -108,9 +266,13 @@
         passDefs.forEach(function (d) {
           if (d.jumpZ > 0) d.jumpZ = Math.max(0, d.jumpZ - dt * 36);
           if (!assistSeq) {
-            d.phase += dt * d.speed;
-            d.curX = d.x + Math.sin(d.phase) * d.amp;
-            d.curY = d.y;
+            if (scrambleActive) {
+              steerDefenderToLooseBall(d, dt);
+            } else {
+              d.phase += dt * d.speed;
+              d.curX = d.x + Math.sin(d.phase) * d.amp * (d.dir || 1);
+              d.curY = d.y;
+            }
           }
         });
 
@@ -120,7 +282,26 @@
           return;
         }
 
+        if (scrambleActive) {
+          scrambleTimer += dt;
+          updateLooseBallScramble(dt);
+          var recovered = scrambleTimer >= 0.12 && isScrambleRecovered();
+          if (scrambleTimer >= scrambleDuration || recovered) {
+            scrambleActive = false;
+            if (pendingOutcome) {
+              var finishedOutcome = pendingOutcome;
+              pendingOutcome = null;
+              if (!env.isFinished()) env.finish(finishedOutcome.result, finishedOutcome.banner, finishedOutcome.color);
+            }
+            return;
+          }
+        }
+
         teammates.forEach(function (tm) {
+          if (scrambleActive) {
+            steerTeammateToLooseBall(tm, dt);
+            return;
+          }
           tm.x += tm.vx * dt;
           tm.y += tm.vy * dt;
           if (tm.x < tm.minX || tm.x > tm.maxX) tm.vx = -tm.vx;
@@ -148,61 +329,71 @@
               pBall.vz = Math.abs(pBall.vz) * 0.85 + 65;
               bounceRings.push({ x: pBall.x, y: pBall.y, life: 1.0, color: '#38BDF8' });
               if (audio) audio.bounce();
+            } else if (scrambleActive) {
+              pBall.vz = Math.abs(pBall.vz) * 0.5;
+              pBall.vx *= 0.72;
+              pBall.vy *= 0.72;
+              if (pBall.vz < 14) pBall.vz = 0;
             } else {
               pBall.vz = 0;
             }
           }
 
           // Defender interception (lobs clear over z >= 28; bounce passes slip tighter at 11.5px!)
-          var interR = pBall.styleId === 'bounce' ? 11.5 : 14.5;
-          for (var i = 0; i < passDefs.length; i++) {
-            var df = passDefs[i];
-            if (R.dist(pBall.x, pBall.y, df.curX, df.curY) < interR && pBall.z < 28) {
-              df.jumpZ = 18;
-              R.spawnBurst(env.particles, pBall.x, R.projectY(pBall.y, pBall.z), '#DF2935', 16);
-              if (audio) audio.block();
-              env.finish({
+          if (!scrambleActive) {
+            var interR = pBall.styleId === 'bounce' ? 11.5 : 14.5;
+            for (var i = 0; i < passDefs.length; i++) {
+              var df = passDefs[i];
+              if (R.dist(pBall.x, pBall.y, df.curX, df.curY) < interR && pBall.z < 28) {
+                df.jumpZ = 18;
+                R.spawnBurst(env.particles, pBall.x, R.projectY(pBall.y, pBall.z), '#DF2935', 16);
+                if (audio) audio.block();
+                startDeflectionScramble({
+                  success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
+                  steal: 0, rebound: 0, drive: 0, ratingDelta: -0.45,
+                  commentary: 'Passe intercetado pela defesa! Antecipa melhor o espaço livre!'
+                }, 'INTERCETADO!', '#DF2935');
+                break;
+              }
+            }
+          }
+
+          if (!scrambleActive) {
+            // Teammate catch -> trigger real animated Finish Sequence!
+            var catchR = 21 + (passSkill / 99) * 10 * env.energyFactor + catchBonus;
+            for (var j = 0; j < teammates.length; j++) {
+              var tm = teammates[j];
+              if (R.dist(pBall.x, pBall.y, tm.x, tm.y) <= catchR && pBall.z < 68) {
+                pBall.flying = false;
+                var isTrueAlley = tm.alley && (pBall.styleId === 'lob' || pBall.z >= 14);
+                var isBounce = pBall.hasBounced;
+                R.spawnBurst(env.particles, tm.x, R.projectY(tm.y, pBall.z), isTrueAlley ? '#F6AE2D' : '#2EAD4B', 14);
+                env.setStatus(isTrueAlley ? '🔥 NO AR PARA O ALLEY-OOP!!' : 'Colega recebeu! A finalizar...');
+
+                assistSeq = PH.createAssistSequence({
+                  teammate: tm,
+                  isAlleyOop: isTrueAlley,
+                  isBouncePass: isBounce,
+                  wasDriveKick: false,
+                  audio: audio,
+                  particles: env.particles,
+                  triggerShake: env.triggerShake,
+                  onNetScore: function () { netRipple = 1.0; },
+                  onComplete: function (out) {
+                    env.finish(out.result, out.banner, out.color);
+                  }
+                });
+                return;
+              }
+            }
+
+            if (pBall.x < 8 || pBall.x > R.W - 8 || pBall.y < R.BASELINE_Y - 6 || pBall.y > R.H - 4 || pBall.t > 2.4) {
+              startDeflectionScramble({
                 success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
-                steal: 0, rebound: 0, drive: 0, ratingDelta: -0.45,
-                commentary: 'Passe intercetado pela defesa! Antecipa melhor o espaço livre!'
-              }, 'INTERCETADO!', '#DF2935');
-              return;
+                steal: 0, rebound: 0, drive: 0, ratingDelta: -0.4,
+                commentary: 'Passe demasiado longo! A bola saiu pela linha final.'
+              }, 'PERDA DE BOLA!', '#DF2935');
             }
-          }
-
-          // Teammate catch -> trigger real animated Finish Sequence!
-          var catchR = 21 + (passSkill / 99) * 10 * env.energyFactor + catchBonus;
-          for (var j = 0; j < teammates.length; j++) {
-            var tm = teammates[j];
-            if (R.dist(pBall.x, pBall.y, tm.x, tm.y) <= catchR && pBall.z < 68) {
-              pBall.flying = false;
-              var isTrueAlley = tm.alley && (pBall.styleId === 'lob' || pBall.z >= 14);
-              var isBounce = pBall.hasBounced;
-              R.spawnBurst(env.particles, tm.x, R.projectY(tm.y, pBall.z), isTrueAlley ? '#F6AE2D' : '#2EAD4B', 14);
-              env.setStatus(isTrueAlley ? '🔥 NO AR PARA O ALLEY-OOP!!' : 'Colega recebeu! A finalizar...');
-
-              assistSeq = PH.createAssistSequence({
-                teammate: tm,
-                isAlleyOop: isTrueAlley,
-                isBouncePass: isBounce,
-                wasDriveKick: false,
-                audio: audio,
-                particles: env.particles,
-                onNetScore: function () { netRipple = 1.0; },
-                onComplete: function (out) {
-                  env.finish(out.result, out.banner, out.color);
-                }
-              });
-              return;
-            }
-          }
-
-          if (pBall.x < 8 || pBall.x > R.W - 8 || pBall.y < R.BASELINE_Y - 6 || pBall.y > R.H - 4 || pBall.t > 2.4) {
-            env.finish({
-              success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
-              steal: 0, rebound: 0, drive: 0, ratingDelta: -0.4,
-              commentary: 'Passe demasiado longo! A bola saiu pela linha final.'
-            }, 'PERDA DE BOLA!', '#DF2935');
           }
         }
       },
@@ -212,7 +403,7 @@
         ctx.save();
         ctx.translate(shake.x, shake.y);
 
-        R.drawHalfCourt(ctx);
+        R.drawHalfCourt(ctx, env.courtTheme);
         PH.drawBounceRings(ctx, bounceRings);
 
         // Live Auto Pass Style HUD Pill (top-left)
@@ -238,7 +429,7 @@
         ctx.fillText(style.label, 18, 18);
 
         // Cutter direction arrows & aerial ★LOB halo
-        if (!assistSeq) {
+        if (!assistSeq && !scrambleActive) {
           teammates.forEach(function (tm) {
             var isAimedLob = Boolean(curLaunch && curLaunch.targetTm === tm && curLaunch.style.id === 'lob');
             PH.drawTeammateCue(ctx, tm, clockMs, isAimedLob);
@@ -288,6 +479,9 @@
 
         var activeBall = assistSeq ? assistSeq.getBall() : pBall;
         R.drawBasketAndBall(ctx, activeBall, netRipple, 0);
+        if (looseBall && typeof looseBall.drawScrambleEffects === 'function') {
+          looseBall.drawScrambleEffects(ctx, scramble);
+        }
         if (assistSeq) assistSeq.drawEffects(ctx);
 
         ctx.restore();

@@ -130,8 +130,23 @@
     },
 
     buzzer: function () {
-      playTone(125, 0.55, 'sawtooth', 0.1, 0, 118);
-      playTone(188, 0.55, 'square', 0.06, 0, 180);
+      playTone(118, 0.62, 'sawtooth', 0.115, 0);
+      playTone(177, 0.62, 'sawtooth', 0.085, 0);
+    },
+
+    dunkSlam: function () {
+      playTone(110, 0.18, 'triangle', 0.16, 0, 38);
+      playTone(320, 0.12, 'sawtooth', 0.085, 0, 140);
+      playNoise(0.12, 0.12, 0, 1200);
+    },
+
+    squeak: function () {
+      playTone(1950, 0.03, 'sine', 0.045, 0, 2650);
+      playTone(2650, 0.036, 'triangle', 0.045, 0.028, 1700);
+    },
+
+    clockTick: function () {
+      playTone(880, 0.055, 'square', 0.055, 0);
     },
 
     cheer: function () {
