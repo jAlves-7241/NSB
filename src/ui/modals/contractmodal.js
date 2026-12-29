@@ -1,6 +1,17 @@
 (function (NSB) {
   'use strict';
 
+  function escHtml(value) {
+    if (NSB.ui && typeof NSB.ui.escapeHtml === 'function') return NSB.ui.escapeHtml(value);
+    if (value === undefined || value === null) return '';
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   NSB.ui.modals.contract = {
     openNegotiation: function (offer, mode, onAccepted, onWalkedAway) {
       // mode: 'season_end' | 'transfer'
@@ -38,14 +49,16 @@
       var patience = maxPatience;
 
       // Club's hidden max willingness
+      var baseWinBonus = (typeof offer.winBonus === 'number' && isFinite(offer.winBonus)) ? offer.winBonus : div.winBonus;
+      var basePointBonus = (typeof offer.pointBonus === 'number' && isFinite(offer.pointBonus)) ? offer.pointBonus : 1;
       var maxWage = Math.round(offer.wage * (1.18 + (agent ? agent.tier * 0.06 : 0)));
-      var maxWinBonus = Math.round((offer.winBonus || div.winBonus) * 1.35);
-      var maxPointBonus = (offer.pointBonus || 1) + 2 + (agent ? agent.tier : 0);
+      var maxWinBonus = Math.round(baseWinBonus * 1.35);
+      var maxPointBonus = basePointBonus + 2 + (agent ? agent.tier : 0);
 
       var proposal = {
         wage: offer.wage,
-        winBonus: offer.winBonus || div.winBonus,
-        pointBonus: offer.pointBonus || 1,
+        winBonus: baseWinBonus,
+        pointBonus: basePointBonus,
         seasons: offer.seasons || 1,
         fibaReleaseClause: offer.fibaReleaseClause || (isEuroLeagueClub ? 'club_priority' : 'free')
       };
@@ -67,8 +80,8 @@
               '<div class="flex-gap">' +
                 NSB.ui.icons.teamCrest(team, 42) +
                 '<div style="flex:1;">' +
-                  '<div style="font-weight:700;font-size:14px;">' + team.name + '</div>' +
-                  '<div style="font-size:11px;color:var(--text-light-muted);">' + div.name + ' · ' + offer.note + '</div>' +
+                  '<div style="font-weight:700;font-size:14px;">' + escHtml(team.name) + '</div>' +
+                  '<div style="font-size:11px;color:var(--text-light-muted);">' + escHtml(div.name) + ' · ' + escHtml(offer.note) + '</div>' +
                   '<div style="display:flex;align-items:center;gap:6px;margin-top:5px;">' +
                     '<span style="font-size:10px;color:var(--gold);font-weight:700;">PACIÊNCIA:</span>' +
                     '<div class="patience-row">' + patienceBars + '</div>' +
@@ -78,7 +91,7 @@
             '</div>' +
 
             '<div style="font-size:12px;background:#FFF8E7;border:2px solid var(--border-ink);border-radius:7px;padding:8px;margin-bottom:10px;line-height:1.35;">' +
-              '<strong>Presidente:</strong> "' + statusMsg + '"' +
+              '<strong>Presidente:</strong> "' + escHtml(statusMsg) + '"' +
             '</div>' +
 
             (!finished
@@ -124,7 +137,7 @@
                       '</div>' +
                     '</div>'
                   : '') +
-                (agent ? '<div style="font-size:10px;color:var(--green-dark);font-weight:700;margin:6px 0;">💼 Agente ' + agent.name + ' ativo (+' + agent.negotiationPatience + ' Paciência)!</div>' : '') +
+                (agent ? '<div style="font-size:10px;color:var(--green-dark);font-weight:700;margin:6px 0;">💼 Agente ' + escHtml(agent.name) + ' ativo (+' + agent.negotiationPatience + ' Paciência)!</div>' : '') +
                 '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;">' +
                   '<button class="btn btn-primary" id="neg-propose">🗣️ PROPOR</button>' +
                   '<button class="btn btn-secondary" id="neg-cancel">RECUSAR</button>' +
@@ -160,8 +173,8 @@
               if (clubProposedClause === 'club_priority' && proposal.fibaReleaseClause === 'free') {
                 var clauseCost = 1.2;
                 var wageConcession = Math.max(0, offer.wage - proposal.wage);
-                var winConcession = Math.max(0, (offer.winBonus || div.winBonus) - proposal.winBonus);
-                var ptConcession = Math.max(0, (offer.pointBonus || 1) - proposal.pointBonus);
+                var winConcession = Math.max(0, baseWinBonus - proposal.winBonus);
+                var ptConcession = Math.max(0, basePointBonus - proposal.pointBonus);
                 clauseCost -= wageConcession / 12 + winConcession / 15 + ptConcession * 1.1;
                 greedScore += Math.max(0, clauseCost);
               }
@@ -172,7 +185,7 @@
                 statusMsg = 'Acordo fechado! É um prazer contar contigo no ' + team.name + '!';
                 if (NSB.core.audio) NSB.core.audio.jackpot();
               } else {
-                var patienceDrop = greedScore > 2.2 ? 2 : 1;
+                var patienceDrop = greedScore > 5.0 ? maxPatience : (greedScore > 2.2 ? 2 : 1);
                 patience = Math.max(0, patience - patienceDrop);
                 if (patience <= 0) {
                   finished = true;
@@ -180,15 +193,22 @@
                   statusMsg = 'Essas exigências são absurdas! Retiramos a proposta da mesa!';
                   if (NSB.core.audio) NSB.core.audio.miss();
                 } else {
-                  // Club makes a counter-offer strictly within its acceptable budget & clause terms
-                  proposal.wage = Math.min(proposal.wage, maxWage);
-                  proposal.winBonus = Math.min(proposal.winBonus, maxWinBonus);
-                  proposal.pointBonus = Math.min(proposal.pointBonus, maxPointBonus);
+                  // Club makes a gradual counter-offer instead of immediately revealing its hidden ceiling
+                  var stepRatio = greedScore > 2.2 ? 0.25 : 0.45;
+                  if (proposal.wage > maxWage) {
+                    proposal.wage = Math.min(maxWage, Math.max(offer.wage, Math.round(offer.wage + (maxWage - offer.wage) * stepRatio)));
+                  }
+                  if (proposal.winBonus > maxWinBonus) {
+                    proposal.winBonus = Math.min(maxWinBonus, Math.max(baseWinBonus, Math.round(baseWinBonus + (maxWinBonus - baseWinBonus) * stepRatio)));
+                  }
+                  if (proposal.pointBonus > maxPointBonus) {
+                    proposal.pointBonus = Math.min(maxPointBonus, Math.max(basePointBonus, Math.round(basePointBonus + (maxPointBonus - basePointBonus) * stepRatio)));
+                  }
                   if (clubProposedClause === 'club_priority' && proposal.fibaReleaseClause === 'free') {
                     var remClauseCost = 1.2;
                     remClauseCost -= Math.max(0, offer.wage - proposal.wage) / 12;
-                    remClauseCost -= Math.max(0, (offer.winBonus || div.winBonus) - proposal.winBonus) / 15;
-                    remClauseCost -= Math.max(0, (offer.pointBonus || 1) - proposal.pointBonus) * 1.1;
+                    remClauseCost -= Math.max(0, baseWinBonus - proposal.winBonus) / 15;
+                    remClauseCost -= Math.max(0, basePointBonus - proposal.pointBonus) * 1.1;
                     if (Math.max(0, remClauseCost) > 0.15) {
                       proposal.fibaReleaseClause = clubProposedClause;
                     }
@@ -216,12 +236,14 @@
                 type: offer.type,
                 teamId: offer.teamId,
                 divisionId: offer.divisionId,
+                countryId: offer.countryId,
                 wage: proposal.wage,
                 winBonus: proposal.winBonus,
                 pointBonus: proposal.pointBonus,
                 seasons: proposal.seasons,
                 fibaReleaseClause: proposal.fibaReleaseClause
               };
+              if (offer.upgradeToWorld !== undefined) finalDeal.upgradeToWorld = offer.upgradeToWorld;
               close();
               if (onAccepted) onAccepted(finalDeal);
             });

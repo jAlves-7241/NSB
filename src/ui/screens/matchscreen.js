@@ -358,7 +358,7 @@
               '<div class="card-dark" style="border-color:var(--gold);padding:11px;margin-bottom:10px;text-align:center;">' +
                 '<div style="font-family:var(--font-display);font-size:18px;font-weight:900;color:var(--gold);margin-bottom:4px;">⏱️ DESCONTO DE TEMPO · ' + timeoutContext.clock + '</div>' +
                 '<div style="font-size:12px;font-weight:700;color:#E2E8F0;margin-bottom:9px;">' +
-                  timeoutContext.homeShort + ' ' + timeoutContext.homeScore + ' - ' + timeoutContext.awayScore + ' ' + timeoutContext.awayShort +
+                  esc(timeoutContext.homeShort) + ' ' + timeoutContext.homeScore + ' - ' + timeoutContext.awayScore + ' ' + esc(timeoutContext.awayShort) +
                   ' · O mister entrega-te a decisão da jogada!' +
                 '</div>' +
                 '<div class="tactic-choice-grid">' +
@@ -383,9 +383,9 @@
           lastTickerKey = nextTickerKey;
           tickerEl.innerHTML = s.ticker.map(function (line) {
             return (
-              '<div class="ticker-line ' + line.kind + '">' +
-                '<span class="ticker-time">' + line.time + '</span>' +
-                '<span>' + line.text + '</span>' +
+              '<div class="ticker-line ' + esc(line.kind) + '">' +
+                '<span class="ticker-time">' + esc(line.time) + '</span>' +
+                '<span>' + esc(line.text) + '</span>' +
               '</div>'
             );
           }).join('');

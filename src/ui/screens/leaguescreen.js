@@ -1724,11 +1724,10 @@
         if (low.indexOf('3.') >= 0 || low.indexOf('third') >= 0 || low.indexOf('bronze') >= 0 || low.indexOf('terceiro') >= 0) {
           thirdStage = stage;
         }
-        if (low.indexOf('final') >= 0 && low.indexOf('four') < 0 && low.indexOf('semi') < 0) {
+        if (low.indexOf('final') >= 0 && low.indexOf('four') < 0 && low.indexOf('semi') < 0 && low.indexOf('quart') < 0) {
           finalStage = stage;
         }
       }
-      if (!finalStage && stages.length) finalStage = stages[stages.length - 1];
       if (finalStage && Array.isArray(finalStage.series) && finalStage.series.length) {
         var finalSeries = finalStage.series[finalStage.series.length - 1];
         var winner = getStageSeriesWinner(finalSeries, finalStage.bestOf);
@@ -1820,7 +1819,7 @@
       '</div>';
     if (groups.length) html += renderGroupCards(groups, ntId, 'Fase de Grupos');
     if (stages.length) html += renderEuroStages(stages, ntId, 1);
-    var medals = getMedalIds(st, stages);
+    var medals = finished ? getMedalIds(st, stages) : [null, null, null];
     if (medals[0] !== null && medals[0] !== undefined) html += renderMedalsBanner(medals, summerType);
     if (!groups.length && !stages.length && (medals[0] === null || medals[0] === undefined)) {
       html += '<div class="card"><div style="font-size:12px;color:var(--text-muted);padding:4px 2px;">Torneio ainda sem dados disponíveis.</div></div>';

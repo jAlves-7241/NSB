@@ -207,8 +207,8 @@
 
         html +=
           '<div class="card-dark" style="font-size:12px;">' +
-            '<strong>Agente Atual:</strong> ' + (curAgent ? curAgent.name : 'Nenhum') + '<br/>' +
-            '<strong>Preparador Atual:</strong> ' + (curTrainer ? curTrainer.name : 'Nenhum') +
+            '<strong>Agente Atual:</strong> ' + (curAgent ? esc(curAgent.name) : 'Nenhum') + '<br/>' +
+            '<strong>Preparador Atual:</strong> ' + (curTrainer ? esc(curTrainer.name) : 'Nenhum') +
           '</div>' +
           '<div class="section-header"><h2 class="section-title">Agentes Desportivos</h2></div><div class="grid-2-responsive">';
 
@@ -219,7 +219,7 @@
               '<div class="item-left">' +
                 '<div class="item-emoji">' + ag.emoji + '</div>' +
                 '<div>' +
-                  '<div class="item-name">' + ag.name + '</div>' +
+                  '<div class="item-name">' + esc(ag.name) + '</div>' +
                   '<div class="item-desc">' + ag.desc + '</div>' +
                   '<div class="item-effect">' + ag.effectText + '</div>' +
                 '</div>' +
@@ -238,7 +238,7 @@
               '<div class="item-left">' +
                 '<div class="item-emoji">' + tr.emoji + '</div>' +
                 '<div>' +
-                  '<div class="item-name">' + tr.name + '</div>' +
+                  '<div class="item-name">' + esc(tr.name) + '</div>' +
                   '<div class="item-desc">' + tr.desc + '</div>' +
                   '<div class="item-effect">' + tr.effectText + '</div>' +
                 '</div>' +
@@ -259,8 +259,8 @@
             '<div class="flex-gap mb-8">' +
               NSB.ui.icons.teamCrest(team, 46) +
               '<div>' +
-                '<div style="font-family:var(--font-display);font-weight:900;font-size:20px;text-transform:uppercase;">' + team.name + '</div>' +
-                '<div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">' + div.name + ' · OVR ' + team.rating + '</div>' +
+                '<div style="font-family:var(--font-display);font-weight:900;font-size:20px;text-transform:uppercase;">' + esc(team.name) + '</div>' +
+                '<div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">' + esc(div.name) + ' · OVR ' + team.rating + '</div>' +
               '</div>' +
             '</div>' +
             '<div class="flex-between" style="font-size:12.5px;margin-bottom:5px;"><span>Salário por Jogo</span><strong>€' + p.wage + '</strong></div>' +

@@ -342,7 +342,7 @@
     return (
       '<div class="card pm-mid-card">' +
         '<div class="pm-mid-head">' +
-          '<h3 class="pm-mid-title">Tabela · ' + div.shortName + '</h3>' +
+          '<h3 class="pm-mid-title">Tabela · ' + escHtml(div.shortName) + '</h3>' +
           '<span class="pill pill-dark" style="font-size:9.5px;padding:1px 6px;">V-D · PTS</span>' +
         '</div>' +
         '<div class="pm-ladder">' +
@@ -354,7 +354,7 @@
             return (
               '<div class="pm-ladder-row' + cls + '">' +
                 '<span class="pm-ladder-rank">' + (idx + 1) + '.º</span>' +
-                '<span class="pm-ladder-name">' + t.name + '</span>' +
+                '<span class="pm-ladder-name">' + escHtml(t.name) + '</span>' +
                 '<span class="pm-ladder-num">' + row.wins + '-' + row.losses + '</span>' +
                 '<span class="pm-ladder-pts">' + row.pts + '</span>' +
               '</div>'
@@ -469,7 +469,7 @@
       return (
         '<g' + cls + '>' +
           '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + sw + '"/>' +
-          '<text x="' + (x + w / 2) + '" y="' + (y + (info.score ? 10 : 13)) + '" text-anchor="middle" font-family="Barlow Condensed, Impact, sans-serif" font-weight="900" font-size="9.5" fill="#12141A">' + label + '</text>' +
+          '<text x="' + (x + w / 2) + '" y="' + (y + (info.score ? 10 : 13)) + '" text-anchor="middle" font-family="Barlow Condensed, Impact, sans-serif" font-weight="900" font-size="9.5" fill="#12141A">' + escHtml(label) + '</text>' +
           (info.score
             ? '<text x="' + (x + w / 2) + '" y="' + (y + 18) + '" text-anchor="middle" font-family="Barlow, sans-serif" font-weight="800" font-size="7.5" fill="#5C6370">' + info.score + '</text>'
             : '') +
@@ -800,13 +800,13 @@
           '<header class="pm-tunnel-hero">' +
             '<div class="pm-tunnel-top">' +
               '<button type="button" class="pm-tunnel-back" id="pm-back">← HUB</button>' +
-              '<span class="pm-tunnel-stamp">' + stampText + '</span>' +
-              '<span class="pm-tunnel-date">' + dateStamp + '</span>' +
+              '<span class="pm-tunnel-stamp">' + escHtml(stampText) + '</span>' +
+              '<span class="pm-tunnel-date">' + escHtml(dateStamp) + '</span>' +
             '</div>' +
             '<div class="pm-tunnel-vs-grid">' +
               '<div class="pm-tunnel-team">' +
                 NSB.ui.icons.teamCrest(home, 42) +
-                '<div class="pm-tunnel-name">' + home.name + '</div>' +
+                '<div class="pm-tunnel-name">' + escHtml(home.name) + '</div>' +
                 '<div class="pm-tunnel-meta is-home">' + homeMeta + '</div>' +
                 renderFormDots(homeForm) +
               '</div>' +
@@ -816,7 +816,7 @@
               '</div>' +
               '<div class="pm-tunnel-team">' +
                 NSB.ui.icons.teamCrest(away, 42) +
-                '<div class="pm-tunnel-name">' + away.name + '</div>' +
+                '<div class="pm-tunnel-name">' + escHtml(away.name) + '</div>' +
                 '<div class="pm-tunnel-meta is-away">' + awayMeta + '</div>' +
                 renderFormDots(awayForm) +
               '</div>' +
@@ -830,7 +830,7 @@
             (activeMods.length
               ? '<div class="pm-mods-row">' +
                   activeMods.map(function (m) {
-                    return '<span class="pill ' + (m.kind === 'buff' ? 'pill-green' : 'pill-orange') + '" style="font-size:10px;padding:1px 6px;">' + (m.emoji || '⚡') + ' ' + m.label + ' (' + m.gamesLeft + 'j)</span>';
+                    return '<span class="pill ' + (m.kind === 'buff' ? 'pill-green' : 'pill-orange') + '" style="font-size:10px;padding:1px 6px;">' + escHtml(m.emoji || '⚡') + ' ' + escHtml(m.label) + ' (' + m.gamesLeft + 'j)</span>';
                   }).join('') +
                 '</div>'
               : '') +

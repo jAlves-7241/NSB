@@ -96,13 +96,13 @@
 
       NSB.ui.router.showModal(function (modalEl, close) {
         modalEl.innerHTML =
-          '<div class="modal-banner">' + dilemma.emoji + ' DILEMA · ' + dilemma.category + '</div>' +
+          '<div class="modal-banner">' + escHtml(dilemma.emoji) + ' DILEMA · ' + escHtml(dilemma.category) + '</div>' +
           (dilemma.customHeaderHtml || '') +
-          '<h3 class="card-title mb-8">' + dilemma.title + '</h3>' +
-          '<p style="font-size:13px;line-height:1.45;margin:0 0 12px;">' + dilemma.text + '</p>' +
+          '<h3 class="card-title mb-8">' + escHtml(dilemma.title) + '</h3>' +
+          '<p style="font-size:13px;line-height:1.45;margin:0 0 12px;">' + escHtml(dilemma.text) + '</p>' +
           '<div style="display:flex;flex-direction:column;gap:8px;">' +
             dilemma.choices.map(function (c, i) {
-              return '<button class="btn btn-secondary btn-block" data-choice="' + i + '" style="text-align:left;justify-content:flex-start;">' + c.label + '</button>';
+              return '<button class="btn btn-secondary btn-block" data-choice="' + i + '" style="text-align:left;justify-content:flex-start;">' + escHtml(c.label) + '</button>';
             }).join('') +
           '</div>';
 
@@ -121,21 +121,21 @@
             var deltasHtml = (outcome.deltas && outcome.deltas.length)
               ? '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:12px;">' +
                   outcome.deltas.map(function (d) {
-                    return '<span class="pill ' + (d.good ? 'pill-green' : 'pill-red') + '">' + d.label + '</span>';
+                    return '<span class="pill ' + (d.good ? 'pill-green' : 'pill-red') + '">' + escHtml(d.label) + '</span>';
                   }).join('') +
                 '</div>'
               : '';
 
             var actionHtml = (outcome.offersRelationship && outcome.offeredGirl && NSB.modules && NSB.modules.romance)
               ? '<div style="display:flex;flex-direction:column;gap:7px;">' +
-                  '<button class="btn btn-primary btn-block" id="ev-accept-rel">💘 ACEITAR NAMORAR COM ' + outcome.offeredGirl.name.split(' ')[0].toUpperCase() + '</button>' +
+                  '<button class="btn btn-primary btn-block" id="ev-accept-rel">💘 ACEITAR NAMORAR COM ' + escHtml(String(outcome.offeredGirl.name || '').split(' ')[0].toUpperCase()) + '</button>' +
                   '<button class="btn btn-secondary btn-block" id="ev-ok-btn">😎 CONTINUAR SOLTEIRO</button>' +
                 '</div>'
               : '<button class="btn btn-primary btn-block" id="ev-ok-btn">CONTINUAR</button>';
 
             modalEl.innerHTML =
-              '<div class="modal-banner">' + (outcome.emoji || dilemma.emoji) + ' ' + (outcome.title || 'RESULTADO') + '</div>' +
-              '<p style="font-size:13px;line-height:1.45;margin:0 0 10px;">' + outcome.text + '</p>' +
+              '<div class="modal-banner">' + escHtml(outcome.emoji || dilemma.emoji) + ' ' + escHtml(outcome.title || 'RESULTADO') + '</div>' +
+              '<p style="font-size:13px;line-height:1.45;margin:0 0 10px;">' + escHtml(outcome.text) + '</p>' +
               deltasHtml +
               actionHtml;
 
@@ -158,15 +158,15 @@
       });
     },
 
-    openSeasonEnd: function (rejectedIndexes) {
+    openSeasonEnd: function (rejectedIndexes, cachedInfo) {
       var rejected = rejectedIndexes || [];
       var state = NSB.core.store.getState();
-      var info = NSB.systems.league.getSeasonSummaryAndOffers(state, false);
+      var info = cachedInfo || NSB.systems.league.getSeasonSummaryAndOffers(state, false);
       var div = NSB.data.getDivision(state.player.divisionId);
 
       NSB.ui.router.showModal(function (modalEl, close) {
         var headline = info.champion
-          ? '🏆 CAMPEÃO DA ' + div.name.toUpperCase() + '!'
+          ? '🏆 CAMPEÃO DA ' + escHtml(div.name.toUpperCase()) + '!'
           : (info.promoted ? '⬆️ SUBIDA DE DIVISÃO!' : '🏁 FIM DA ÉPOCA ' + state.season.number);
 
         var remaining = info.offers.filter(function (_, idx) { return rejected.indexOf(idx) === -1; });
@@ -207,8 +207,8 @@
                   '<div class="item-left">' +
                     NSB.ui.icons.teamCrest(t, 34) +
                     '<div>' +
-                      '<div class="item-name">' + t.name + '</div>' +
-                      '<div class="item-desc">' + d.name + ' · ' + of.note + '</div>' +
+                      '<div class="item-name">' + escHtml(t.name) + '</div>' +
+                      '<div class="item-desc">' + escHtml(d.name) + ' · ' + escHtml(of.note) + '</div>' +
                       '<div class="item-effect">Base: €' + of.wage + '/j · +€' + of.pointBonus + '/PT</div>' +
                     '</div>' +
                   '</div>' +
@@ -252,7 +252,7 @@
               },
               function (collapsed) {
                 var nextRej = collapsed ? rejected.concat([idx]) : rejected;
-                NSB.ui.modals.event.openSeasonEnd(nextRej);
+                NSB.ui.modals.event.openSeasonEnd(nextRej, info);
               }
             );
           });
@@ -281,8 +281,8 @@
                   '<div class="item-left">' +
                     NSB.ui.icons.teamCrest(t, 34) +
                     '<div>' +
-                      '<div class="item-name">' + t.name + '</div>' +
-                      '<div class="item-desc">' + d.name + ' · ' + of.note + '</div>' +
+                      '<div class="item-name">' + escHtml(t.name) + '</div>' +
+                      '<div class="item-desc">' + escHtml(d.name) + ' · ' + escHtml(of.note) + '</div>' +
                       '<div class="item-effect">Base: €' + of.wage + '/j · +€' + of.pointBonus + '/PT</div>' +
                     '</div>' +
                   '</div>' +
@@ -408,8 +408,8 @@
               quickSimOptions.map(function (opt) {
                 var active = quickSimPolicy === opt.id;
                 return (
-                  '<button class="btn ' + (active ? 'btn-green' : 'btn-secondary') + ' btn-block btn-sm" data-quicksim-policy="' + opt.id + '">' +
-                    opt.label + (active ? ': ATIVO ✓' : '') +
+                  '<button class="btn ' + (active ? 'btn-green' : 'btn-secondary') + ' btn-block btn-sm" data-quicksim-policy="' + escHtml(opt.id) + '">' +
+                    escHtml(opt.label) + (active ? ': ATIVO ✓' : '') +
                   '</button>'
                 );
               }).join('') +
@@ -425,12 +425,12 @@
               var on = NSB.core.isModuleEnabled(state, mod.id);
               return (
                 '<div style="display:flex;flex-direction:column;gap:5px;margin-bottom:8px;">' +
-                  '<button class="btn ' + (on ? 'btn-green' : 'btn-secondary') + ' btn-block btn-sm" data-toggle-mod="' + mod.id + '">' +
-                    mod.emoji + ' Módulo ' + mod.name + ': ' + (on ? 'LIGADO ✓' : 'DESLIGADO') +
+                  '<button class="btn ' + (on ? 'btn-green' : 'btn-secondary') + ' btn-block btn-sm" data-toggle-mod="' + escHtml(mod.id) + '">' +
+                    escHtml(mod.emoji) + ' Módulo ' + escHtml(mod.name) + ': ' + (on ? 'LIGADO ✓' : 'DESLIGADO') +
                   '</button>' +
                   (on
-                    ? '<button class="btn btn-primary btn-block btn-sm" data-test-mod="' + mod.id + '">' +
-                        mod.emoji + ' Forçar Dilema ' + mod.name + ' (Teste)' +
+                    ? '<button class="btn btn-primary btn-block btn-sm" data-test-mod="' + escHtml(mod.id) + '">' +
+                        escHtml(mod.emoji) + ' Forçar Dilema ' + escHtml(mod.name) + ' (Teste)' +
                       '</button>'
                     : '') +
                 '</div>'

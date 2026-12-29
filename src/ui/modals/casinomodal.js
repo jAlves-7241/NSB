@@ -126,11 +126,19 @@
                 ? renderBetBar(cash, bet) +
                   '<button class="btn btn-gold btn-block" id="hilo-start"' + (cash < 10 ? ' disabled' : '') + '>🔺 INICIAR MAIOR/MENOR (€' + bet + ')</button>'
                 : '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;">' +
-                    '<button class="btn btn-green" id="hilo-hi">⬆️ MAIOR</button>' +
-                    '<button class="btn btn-red" id="hilo-lo">⬇️ MENOR</button>' +
+                    '<button class="btn btn-green" id="hilo-hi"' + (hilo.current.hiLoVal >= 14 ? ' disabled' : '') + '>⬆️ MAIOR</button>' +
+                    '<button class="btn btn-red" id="hilo-lo"' + (hilo.current.hiLoVal <= 2 ? ' disabled' : '') + '>⬇️ MENOR</button>' +
                   '</div>' +
                   '<button class="btn btn-gold btn-block btn-sm" id="hilo-cashout"' + (hilo.streak === 0 ? ' disabled' : '') + '>💶 RECOLHER €' + hilo.pot + '</button>');
           }
+
+          var closeLabel = bj.active
+            ? 'SAIR (PERDES €' + bj.activeBet + ')'
+            : (hilo.active && hilo.streak === 0
+              ? 'SAIR (PERDES €' + hilo.pot + ')'
+              : (hilo.active && hilo.streak > 0
+                ? 'RECOLHER €' + hilo.pot + ' & SAIR'
+                : 'SAIR DO CASINO'));
 
           modalEl.innerHTML =
             '<div class="modal-banner">🎰 CASINO RETRO NSS · SALDO €' + cash + '</div>' +
@@ -144,7 +152,7 @@
               '<button class="subtab-btn ' + (activeGame === 'hilo' ? 'active' : '') + '" data-cg="hilo">🔺 Hi-Lo</button>' +
             '</div>' +
             bodyHtml +
-            '<button class="btn btn-secondary btn-block btn-sm mt-8" id="casino-close">SAIR DO CASINO</button>';
+            '<button class="btn btn-secondary btn-block btn-sm mt-8" id="casino-close">' + closeLabel + '</button>';
 
           modalEl.querySelector('#casino-close').addEventListener('click', function () {
             if (slots.timer) {
@@ -155,21 +163,25 @@
               var slotRefund = slots.activeBet;
               slots.spinning = false;
               slots.activeBet = 0;
-              adjustCash(slotRefund);
+              NSB.core.store.update(function (st) {
+                st.player.cash = Math.max(0, st.player.cash + slotRefund);
+                st.casinoStats.netProfit = (st.casinoStats.netProfit || 0) + slotRefund;
+                st.casinoStats.handsPlayed = Math.max(0, (st.casinoStats.handsPlayed || 0) - 1);
+              });
             }
-            if (bj.active && bj.activeBet > 0) {
-              var bjRefund = bj.activeBet;
+            // Active Blackjack hands are forfeited on close (no free mulligan exploit)
+            if (bj.active) {
               bj.active = false;
               bj.activeBet = 0;
-              adjustCash(bjRefund);
             }
-            // Refund active Hi-Lo bet/pot even when streak === 0
-            if (hilo.active && hilo.pot > 0) {
-              var hiloRefund = hilo.pot;
+            // Hi-Lo: cash out if player earned a streak; forfeit initial stake if streak === 0
+            if (hilo.active) {
+              if (hilo.streak > 0 && hilo.pot > 0) {
+                adjustCash(hilo.pot, hilo.pot >= 200 ? 'Série incrível no Maior/Menor! Ganhaste €' + hilo.pot + '!' : null);
+              }
               hilo.active = false;
               hilo.pot = 0;
               hilo.streak = 0;
-              adjustCash(hiloRefund);
             }
             close();
           });
@@ -309,7 +321,11 @@
                     var extRefund = slots.activeBet;
                     slots.spinning = false;
                     slots.activeBet = 0;
-                    adjustCash(extRefund);
+                    NSB.core.store.update(function (st) {
+                      st.player.cash = Math.max(0, st.player.cash + extRefund);
+                      st.casinoStats.netProfit = (st.casinoStats.netProfit || 0) + extRefund;
+                      st.casinoStats.handsPlayed = Math.max(0, (st.casinoStats.handsPlayed || 0) - 1);
+                    });
                   }
                   return;
                 }
@@ -367,19 +383,24 @@
           }
 
           function playHiLo(guessHigh) {
+            var curVal = hilo.current.hiLoVal;
+            var favorable = guessHigh ? (14 - curVal) : (curVal - 2);
+            if (favorable <= 0) return;
             var next = drawCard();
             if (NSB.core.audio) NSB.core.audio.cardFlip();
-            var won = guessHigh ? (next.hiLoVal >= hilo.current.hiLoVal) : (next.hiLoVal <= hilo.current.hiLoVal);
+            var won = guessHigh ? (next.hiLoVal > curVal) : (next.hiLoVal < curVal);
             var prevRank = hilo.current.rank;
             hilo.current = next;
             if (won) {
+              var mult = Math.max(1.03, Math.min(9.0, (0.95 * 13) / favorable));
               hilo.streak += 1;
-              hilo.pot = Math.round(hilo.pot * 1.6);
-              hilo.msg = '✅ Saiu ' + next.rank + next.suit + ' (vs ' + prevRank + ')! Pote subiu para €' + hilo.pot + '!';
+              hilo.pot = Math.round(hilo.pot * mult);
+              hilo.msg = '✅ Saiu ' + next.rank + next.suit + ' (vs ' + prevRank + ') · ' + mult.toFixed(2) + 'x! Pote: €' + hilo.pot + '!';
               if (NSB.core.audio) NSB.core.audio.cash();
             } else {
               hilo.active = false;
-              hilo.msg = '❌ Saiu ' + next.rank + next.suit + ' (vs ' + prevRank + ')! Perdeste o pote!';
+              var tieNote = next.hiLoVal === curVal ? ' (Empate favorece a banca)' : '';
+              hilo.msg = '❌ Saiu ' + next.rank + next.suit + ' (vs ' + prevRank + ')' + tieNote + '! Perdeste o pote!';
               hilo.pot = 0;
               hilo.streak = 0;
               if (NSB.core.audio) NSB.core.audio.miss();

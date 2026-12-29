@@ -52,7 +52,7 @@
                 '</div>' +
               '</div>' +
               '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-                '<button class="btn btn-green btn-sm" style="flex:1;" data-drink="' + c.id + '">' +
+                '<button class="btn btn-green btn-sm" style="flex:1;" data-drink="' + c.id + '"' + ((p.energy >= 100 && !(c.fatigueClear && (p.fatigueLoad || 0) > 0) && !(c.grantsFreshBoost && !p.freshBoost)) ? ' disabled' : '') + '>' +
                   (owned > 0 ? 'USAR (1)' : 'USAR €' + c.price) +
                 '</button>' +
                 '<button class="btn btn-secondary btn-sm" data-buy-bag="' + c.id + '">+1 €' + c.price + '</button>' +
