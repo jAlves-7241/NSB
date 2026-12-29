@@ -8,6 +8,7 @@
   }
 
   function escHtml(value) {
+    if (NSB.ui && typeof NSB.ui.escapeHtml === 'function') return NSB.ui.escapeHtml(value);
     if (value === undefined || value === null) return '';
     return String(value)
       .replace(/&/g, '&amp;')
@@ -83,17 +84,18 @@
       var otTag = s.wentToOvertime ? ' (OT)' : '';
       var kickerText = compPrefix + (s.won ? 'VITÓRIA FINAL' : 'DERROTA FINAL') + otTag;
 
+      var playerName = escHtml(state.player.name);
       var quote;
       if (s.didNotPlay) {
-        quote = '"Decisão técnica: ' + state.player.name + ' não saiu do banco. É preciso subir o nível nos treinos ou procurar mais minutos noutro clube."';
+        quote = '"Decisão técnica: ' + playerName + ' não saiu do banco. É preciso subir o nível nos treinos ou procurar mais minutos noutro clube."';
       } else if (s.tripleDouble) {
-        quote = '"HISTÓRICO!! TRIPLO-DUPLO de ' + state.player.name + ' (' + s.stats.points + ' PTS, ' + s.stats.assists + ' AST, ' + s.stats.rebounds + ' REB)!"';
+        quote = '"HISTÓRICO!! TRIPLO-DUPLO de ' + playerName + ' (' + s.stats.points + ' PTS, ' + s.stats.assists + ' AST, ' + s.stats.rebounds + ' REB)!"';
       } else if (s.doubleDouble) {
-        quote = '"DUPLO-DUPLO de categoria! ' + state.player.name + ' dominou a partida em ' + (s.stats.minutes || 0) + ' minutos!"';
+        quote = '"DUPLO-DUPLO de categoria! ' + playerName + ' dominou a partida em ' + (s.stats.minutes || 0) + ' minutos!"';
       } else if (s.mvp) {
-        quote = '"Exibição de gala! ' + state.player.name + ' carregou a equipa para o destaque da jornada!"';
+        quote = '"Exibição de gala! ' + playerName + ' carregou a equipa para o destaque da jornada!"';
       } else if (s.won) {
-        quote = '"Triunfo sólido! ' + state.player.name + ' contribuiu com ' + s.stats.points + ' PTS e ' + s.stats.assists + ' AST em ' + (s.stats.minutes || 0) + ' min."';
+        quote = '"Triunfo sólido! ' + playerName + ' contribuiu com ' + s.stats.points + ' PTS e ' + s.stats.assists + ' AST em ' + (s.stats.minutes || 0) + ' min."';
       } else {
         quote = '"Noite difícil em campo, mas ainda há margem para dar a volta já na próxima jornada."';
       }
@@ -163,7 +165,7 @@
           '<div class="post-hero-top">' +
             '<div>' +
               '<div class="post-hero-kicker">' + escHtml(kickerText) + '</div>' +
-              '<div class="post-hero-score">' + home.short + ' ' + s.homeScore + ' — ' + s.awayScore + ' ' + away.short + '</div>' +
+              '<div class="post-hero-score">' + escHtml(home.short) + ' ' + s.homeScore + ' — ' + s.awayScore + ' ' + escHtml(away.short) + '</div>' +
             '</div>' +
             '<div class="post-rating-box">' +
               '<div class="post-rating-val">' + (s.didNotPlay ? 'DNP' : s.rating.toFixed(1)) + '</div>' +

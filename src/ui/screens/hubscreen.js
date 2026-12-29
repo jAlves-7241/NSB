@@ -48,6 +48,35 @@
     fiba_olympics: 'OLIM'
   };
 
+  function getIntlIdentity(state) {
+    var isWorld = Boolean(NSB.core && typeof NSB.core.isWorldSave === 'function' && NSB.core.isWorldSave(state));
+    var p = (state && state.player) || {};
+    var country = null;
+    if (p.countryId && NSB.data && typeof NSB.data.getCountry === 'function') {
+      country = NSB.data.getCountry(p.countryId);
+    }
+    if (!country && NSB.systems && NSB.systems.europe && typeof NSB.systems.europe.getPlayerNationalTeam === 'function') {
+      var nt = null;
+      try { nt = NSB.systems.europe.getPlayerNationalTeam(state); } catch (e) { nt = null; }
+      if (nt) {
+        if (nt.countryId && NSB.data && typeof NSB.data.getCountry === 'function') {
+          country = NSB.data.getCountry(nt.countryId);
+        }
+        if (!country) {
+          return { flag: nt.flag || '🌍', short: nt.short || 'INT' };
+        }
+      }
+    }
+    if (country) {
+      return {
+        flag: country.flag || (country.id === 'prt' ? '🇵🇹' : '🌍'),
+        short: country.short || (country.id === 'prt' ? 'POR' : 'INT')
+      };
+    }
+    if (!isWorld || p.countryId === 'prt') return { flag: '🇵🇹', short: 'POR' };
+    return { flag: '🌍', short: 'INT' };
+  }
+
   function getCompInfo(compId) {
     if (compId === undefined || compId === null || compId === '') return {};
     if (NSB.data && typeof NSB.data.getCompetition === 'function') {
@@ -456,7 +485,7 @@
         if (isPlayoffs) divTag = 'PLAYOFFS';
         else if (isSupercup) divTag = 'SUPERTAÇA';
         else if (isCup) divTag = 'TAÇA';
-        else if (isIntl) divTag = 'POR';
+        else if (isIntl) divTag = getIntlIdentity(state).short;
         else if (isEuroComp || isFibaComp) divTag = getCompShortName(compId, COMP_FALLBACK_SHORT[compId]);
         else divTag = (isWorld ? flagPrefix : '') + divShort;
 

@@ -3,6 +3,17 @@
 
   var subTab = 'relations'; // 'relations' | 'casino' | 'staff' | 'club'
 
+  function esc(value) {
+    if (NSB.ui && typeof NSB.ui.escapeHtml === 'function') return NSB.ui.escapeHtml(value);
+    if (value === undefined || value === null) return '';
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   function statusTag(val, labels) {
     if (val >= 75) return { text: labels[3], cls: 'pill-green' };
     if (val >= 50) return { text: labels[2], cls: 'pill-cyan' };
@@ -65,11 +76,11 @@
             tip: 'Desbloqueia melhores patrocinadores na Loja.'
           },
           {
-            name: p.partner && p.partner.active ? ('Cara-Metade (' + p.partner.name + ')') : 'Vida Pessoal',
+            name: p.partner && p.partner.active ? ('Cara-Metade (' + esc(p.partner.name) + ')') : 'Vida Pessoal',
             val: rel.personal,
             tag: statusTag(rel.personal, ['Crise', 'Distante', 'Estável', 'Feliz']),
             tip: p.partner && p.partner.active
-              ? 'Mantém acima de 15% ou ' + p.partner.name + ' termina a relação!'
+              ? 'Mantém acima de 15% ou ' + esc(p.partner.name) + ' termina a relação!'
               : 'Sai para jantar/noite fora para conheceres a tua cara-metade!'
           }
         ];

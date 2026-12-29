@@ -46,18 +46,20 @@
       var bet = 20;
 
       // Blackjack state
-      var bj = { active: false, player: [], dealer: [], msg: 'Escolhe a aposta e carrega em DAR CARTAS!' };
+      var bj = { active: false, activeBet: 0, player: [], dealer: [], msg: 'Escolhe a aposta e carrega em DAR CARTAS!' };
       // Slots state
-      var slots = { reels: ['🏀', '⭐', '7️⃣'], spinning: false, timer: null, msg: '3 iguais = JACKPOT! 2 iguais = 1.5x!' };
+      var slots = { reels: ['🏀', '⭐', '7️⃣'], spinning: false, activeBet: 0, timer: null, msg: '3 iguais = JACKPOT! 2 iguais = 1.5x!' };
       // Hi-Lo state
       var hilo = { active: false, current: drawCard(), pot: 0, streak: 0, msg: 'Aposta e adivinha se a próxima carta é Maior ou Menor!' };
 
       NSB.ui.router.showModal(function (modalEl, close) {
-        function adjustCash(delta, bigWinMsg) {
+        function adjustCash(delta, bigWinMsg, countHand) {
           NSB.core.store.update(function (st) {
             st.player.cash = Math.max(0, st.player.cash + delta);
             st.casinoStats.netProfit = (st.casinoStats.netProfit || 0) + delta;
-            st.casinoStats.handsPlayed = (st.casinoStats.handsPlayed || 0) + 1;
+            if (countHand) {
+              st.casinoStats.handsPlayed = (st.casinoStats.handsPlayed || 0) + 1;
+            }
             if (bigWinMsg) {
               NSB.core.addNews(st, '🎰', bigWinMsg);
             }
@@ -148,11 +150,26 @@
             if (slots.timer) {
               clearInterval(slots.timer);
               slots.timer = null;
-              slots.spinning = false;
             }
-            // Refund uncashed Hi-Lo pot if player exits mid-streak after winning at least 1
-            if (hilo.active && hilo.streak > 0 && hilo.pot > 0) {
-              adjustCash(hilo.pot);
+            if (slots.spinning && slots.activeBet > 0) {
+              var slotRefund = slots.activeBet;
+              slots.spinning = false;
+              slots.activeBet = 0;
+              adjustCash(slotRefund);
+            }
+            if (bj.active && bj.activeBet > 0) {
+              var bjRefund = bj.activeBet;
+              bj.active = false;
+              bj.activeBet = 0;
+              adjustCash(bjRefund);
+            }
+            // Refund active Hi-Lo bet/pot even when streak === 0
+            if (hilo.active && hilo.pot > 0) {
+              var hiloRefund = hilo.pot;
+              hilo.active = false;
+              hilo.pot = 0;
+              hilo.streak = 0;
+              adjustCash(hiloRefund);
             }
             close();
           });
@@ -167,6 +184,7 @@
 
           modalEl.querySelectorAll('[data-bet]').forEach(function (b) {
             b.addEventListener('click', function () {
+              if (bj.active || slots.spinning || hilo.active) return;
               var val = b.getAttribute('data-bet');
               bet = val === 'all' ? Math.max(10, cash) : Math.min(cash, Number(val));
               if (bet < 10) bet = 10;
@@ -180,13 +198,15 @@
           if (dealBtn) {
             dealBtn.addEventListener('click', function () {
               if (cash < bet || bet < 10) return;
-              adjustCash(-bet);
+              adjustCash(-bet, null, true);
               bj.player = [drawCard(), drawCard()];
               bj.dealer = [drawCard(), drawCard()];
               bj.active = true;
+              bj.activeBet = bet;
               if (NSB.core.audio) NSB.core.audio.cardFlip();
               if (bjHandScore(bj.player) === 21) {
                 bj.active = false;
+                bj.activeBet = 0;
                 var win = Math.round(bet * 2.5);
                 adjustCash(win, win >= 200 ? 'BLACKJACK no Casino! Ganhaste €' + win + '!' : null);
                 bj.msg = '🔥 BLACKJACK NATURAL!! Ganhaste €' + win + '!';
@@ -206,6 +226,7 @@
               var sc = bjHandScore(bj.player);
               if (sc > 21) {
                 bj.active = false;
+                bj.activeBet = 0;
                 bj.msg = '💥 REBENTASTE (' + sc + ')! Perdeste €' + bet + '.';
                 if (NSB.core.audio) NSB.core.audio.miss();
               } else if (sc === 21) {
@@ -227,10 +248,12 @@
               if (cash < bet) return;
               adjustCash(-bet);
               bet = bet * 2;
+              bj.activeBet = bet;
               bj.player.push(drawCard());
               if (NSB.core.audio) NSB.core.audio.cardFlip();
               if (bjHandScore(bj.player) > 21) {
                 bj.active = false;
+                bj.activeBet = 0;
                 bj.msg = '💥 REBENTASTE ao dobrar! Perdeste €' + bet + '.';
                 if (NSB.core.audio) NSB.core.audio.miss();
                 bet = Math.max(10, Math.round(bet / 2));
@@ -243,6 +266,7 @@
 
           function finishDealer(wasDouble) {
             bj.active = false;
+            bj.activeBet = 0;
             while (bjHandScore(bj.dealer) < 17) {
               bj.dealer.push(drawCard());
             }
@@ -269,8 +293,9 @@
           if (spinBtn) {
             spinBtn.addEventListener('click', function () {
               if (slots.spinning || cash < bet || bet < 10) return;
-              adjustCash(-bet);
+              adjustCash(-bet, null, true);
               slots.spinning = true;
+              slots.activeBet = bet;
               slots.msg = 'A rodar rolos...';
               render();
 
@@ -288,16 +313,18 @@
                 if (ticks >= 9) {
                   clearInterval(slots.timer);
                   slots.timer = null;
+                  var stake = slots.activeBet || bet;
                   slots.spinning = false;
+                  slots.activeBet = 0;
                   var a = slots.reels[0], b = slots.reels[1], c = slots.reels[2];
                   if (a === b && b === c) {
                     var mult = a === '7️⃣' ? 15 : (a === '🏆' ? 8 : (a === '⭐' ? 5 : 4));
-                    var win = bet * mult;
+                    var win = stake * mult;
                     adjustCash(win, 'JACKPOT NAS SLOTS (' + a + a + a + ')! Ganhaste €' + win + '!');
                     slots.msg = '🔥 JACKPOT ' + mult + 'x!! Ganhaste €' + win + '!!';
                     if (NSB.core.audio) NSB.core.audio.jackpot();
                   } else if (a === b || b === c || a === c) {
-                    var smallWin = Math.round(bet * 1.5);
+                    var smallWin = Math.round(stake * 1.5);
                     adjustCash(smallWin);
                     slots.msg = '✨ PAR! Ganhaste €' + smallWin + '!';
                     if (NSB.core.audio) NSB.core.audio.cash();
@@ -316,7 +343,7 @@
           if (hiloStart) {
             hiloStart.addEventListener('click', function () {
               if (cash < bet || bet < 10) return;
-              adjustCash(-bet);
+              adjustCash(-bet, null, true);
               hilo.active = true;
               hilo.pot = bet;
               hilo.streak = 0;

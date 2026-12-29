@@ -2,6 +2,7 @@
   'use strict';
 
   function escHtml(value) {
+    if (NSB.ui && typeof NSB.ui.escapeHtml === 'function') return NSB.ui.escapeHtml(value);
     if (value === undefined || value === null) return '';
     return String(value)
       .replace(/&/g, '&amp;')
@@ -367,14 +368,14 @@
               packs.map(function (pack) {
                 var isActive = pack.id === activePackId;
                 return (
-                  '<button class="btn ' + (isActive ? 'btn-green' : 'btn-secondary') + ' btn-block btn-sm" data-select-namepack="' + pack.id + '">' +
-                    '🏷️ ' + pack.label + (isActive ? ': ATIVO ✓' : '') +
+                  '<button class="btn ' + (isActive ? 'btn-green' : 'btn-secondary') + ' btn-block btn-sm" data-select-namepack="' + escHtml(pack.id) + '">' +
+                    '🏷️ ' + escHtml(pack.label) + (isActive ? ': ATIVO ✓' : '') +
                   '</button>'
                 );
               }).join('') +
             '</div>' +
             (activeSummary
-              ? '<div style="font-size:11px;color:var(--text-muted);margin-bottom:8px;">' + activeSummary + '</div>'
+              ? '<div style="font-size:11px;color:var(--text-muted);margin-bottom:8px;">' + escHtml(activeSummary) + '</div>'
               : '') +
             '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">' +
               '<button class="btn btn-dark btn-block btn-sm" id="set-export-namepack">📤 Modelo (.json)</button>' +
@@ -513,7 +514,11 @@
             reader.onload = function (ev) {
               try {
                 var parsed = JSON.parse(String(ev.target.result || ''));
-                if (!parsed || typeof parsed !== 'object' || !parsed.player || !parsed.season) {
+                if (
+                  !parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+                  !parsed.player || typeof parsed.player !== 'object' || Array.isArray(parsed.player) ||
+                  !parsed.season || typeof parsed.season !== 'object' || Array.isArray(parsed.season)
+                ) {
                   throw new Error('Formato de save inválido');
                 }
                 if (NSB.core.migrateState) {
@@ -523,7 +528,7 @@
                 if (NSB.core.audio) NSB.core.audio.levelUp();
                 close();
                 NSB.ui.router.go('hub');
-                NSB.ui.router.toast('📥 Save importado! Bem-vindo, ' + parsed.player.name + '!', 'success');
+                NSB.ui.router.toast('📥 Save importado! Bem-vindo, ' + (parsed.player.name || 'Jogador') + '!', 'success');
               } catch (err) {
                 console.error('Import save failed:', err);
                 NSB.ui.router.toast('Ficheiro inválido. Escolhe um .json do New Star Basket.', 'danger');

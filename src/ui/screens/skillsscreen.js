@@ -13,6 +13,10 @@
   NSB.ui.screens.skills = {
     cleanup: stopDrill,
 
+    isDrillActive: function () {
+      return Boolean(activeDrillHandle);
+    },
+
     render: function (container, state) {
       stopDrill();
       var p = state.player;

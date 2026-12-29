@@ -517,12 +517,174 @@
     );
   }
 
+  function getIntlIdentity(state) {
+    var isWorld = Boolean(NSB.core && typeof NSB.core.isWorldSave === 'function' && NSB.core.isWorldSave(state));
+    var p = (state && state.player) || {};
+    var country = null;
+    if (p.countryId && NSB.data && typeof NSB.data.getCountry === 'function') {
+      country = NSB.data.getCountry(p.countryId);
+    }
+    if (!country && NSB.systems && NSB.systems.europe && typeof NSB.systems.europe.getPlayerNationalTeam === 'function') {
+      var nt = null;
+      try { nt = NSB.systems.europe.getPlayerNationalTeam(state); } catch (e) { nt = null; }
+      if (nt) {
+        if (nt.countryId && NSB.data && typeof NSB.data.getCountry === 'function') {
+          country = NSB.data.getCountry(nt.countryId);
+        }
+        if (!country) {
+          return { flag: nt.flag || '🌍', short: nt.short || 'INT' };
+        }
+      }
+    }
+    if (country) {
+      return {
+        flag: country.flag || (country.id === 'prt' ? '🇵🇹' : '🌍'),
+        short: country.short || (country.id === 'prt' ? 'POR' : 'INT')
+      };
+    }
+    if (!isWorld || p.countryId === 'prt') return { flag: '🇵🇹', short: 'POR' };
+    return { flag: '🌍', short: 'INT' };
+  }
+
+  function renderEuroClubContext(state, fixture, comp) {
+    var info = getCompInfo(comp);
+    var compName = (info.name !== undefined && info.name !== null && String(info.name) !== '')
+      ? String(info.name)
+      : getCompShortName(comp, COMP_FALLBACK_SHORT[comp]);
+    var compShort = getCompShortName(comp, COMP_FALLBACK_SHORT[comp]);
+    var compState = state.season && state.season.europe && state.season.europe[comp];
+    var stageTxt = stageLabelFromFix(fixture, '');
+    if (!stageTxt && compState && compState.phase) stageTxt = String(compState.phase);
+    if (!stageTxt) stageTxt = 'Fase Regular';
+
+    var pid = state.player.teamId;
+    var oid = fixture.opponentId;
+    var rowsToShow = [];
+    var groupLabel = '';
+
+    if (compState && Array.isArray(compState.standings) && compState.standings.length) {
+      var stRows = compState.standings;
+      stRows.forEach(function (r, idx) {
+        if (!r) return;
+        if (String(r.teamId) === String(pid) || String(r.teamId) === String(oid)) {
+          rowsToShow.push({ idx: idx, row: r });
+        }
+      });
+    } else if (compState) {
+      var rawGroups = compState.groups || compState.groupStage || compState.roundOf16Groups || compState.round2Groups;
+      var groupEntries = [];
+      if (Array.isArray(rawGroups)) {
+        rawGroups.forEach(function (g, gi) { groupEntries.push({ label: (g && (g.label || g.name)) || ('G' + (gi + 1)), rows: (g && (g.standings || g.rows)) || (Array.isArray(g) ? g : []) }); });
+      } else if (rawGroups && typeof rawGroups === 'object') {
+        Object.keys(rawGroups).forEach(function (k) {
+          var g = rawGroups[k];
+          groupEntries.push({ label: (g && (g.label || g.name)) || k, rows: (g && (g.standings || g.rows)) || (Array.isArray(g) ? g : []) });
+        });
+      }
+      for (var gi = 0; gi < groupEntries.length && !rowsToShow.length; gi++) {
+        var gRows = Array.isArray(groupEntries[gi].rows) ? groupEntries[gi].rows : [];
+        var hasMine = gRows.some(function (r) { return r && String(r.teamId) === String(pid); });
+        if (hasMine) {
+          groupLabel = String(groupEntries[gi].label);
+          gRows.forEach(function (r, idx) {
+            if (r && (String(r.teamId) === String(pid) || String(r.teamId) === String(oid))) {
+              rowsToShow.push({ idx: idx, row: r });
+            }
+          });
+        }
+      }
+    }
+
+    var ladderHtml = '';
+    if (rowsToShow.length) {
+      ladderHtml =
+        '<div class="pm-ladder">' +
+          rowsToShow.map(function (entry) {
+            var r = entry.row;
+            var t = NSB.data.getTeamById(r.teamId);
+            var cls = String(r.teamId) === String(pid) ? ' is-me' : (String(r.teamId) === String(oid) ? ' is-opp' : '');
+            return (
+              '<div class="pm-ladder-row' + cls + '">' +
+                '<span class="pm-ladder-rank">' + (entry.idx + 1) + '.º</span>' +
+                '<span class="pm-ladder-name">' + escHtml(t ? t.name : 'Equipa') + '</span>' +
+                '<span class="pm-ladder-num">' + numOr(r.wins, 0) + '-' + numOr(r.losses, 0) + '</span>' +
+                '<span class="pm-ladder-pts">' + numOr(r.pts, 0) + '</span>' +
+              '</div>'
+            );
+          }).join('') +
+        '</div>';
+    } else {
+      ladderHtml =
+        '<div style="font-size:11.5px;color:var(--text-muted);padding:2px 0;">' +
+          'Competição europeia de clubes · ' + escHtml(stageTxt) +
+        '</div>';
+    }
+
+    var tagText = groupLabel ? ('Grupo ' + groupLabel) : stageTxt;
+    return (
+      '<div class="card pm-mid-card">' +
+        '<div class="pm-mid-head">' +
+          '<h3 class="pm-mid-title">' + escHtml(compName) + '</h3>' +
+          '<span class="pill pill-gold" style="font-size:9.5px;padding:1px 6px;">' + escHtml(compShort + ' · ' + tagText) + '</span>' +
+        '</div>' +
+        ladderHtml +
+      '</div>'
+    );
+  }
+
+  function renderPlayoffsContext(state, fixture) {
+    var stageLabel = stageLabelFromFix(fixture, 'Eliminatória');
+    var bo = numOr(fixture.bestOf, 1);
+    var gameNum = Math.floor(numOr(fixture.gameNum, 1));
+    var hasScore = fixture.seriesScore !== undefined && fixture.seriesScore !== null && String(fixture.seriesScore) !== '';
+    var badge = bo > 1 ? ('Bo' + Math.floor(bo) + ' · J' + gameNum) : 'Jogo Único';
+    var detail = hasScore
+      ? ('Série: ' + String(fixture.seriesScore) + (fixture.isElimination ? ' · Jogo de eliminação!' : ''))
+      : (bo > 1 ? ('Primeiro a ' + (Math.floor(bo / 2) + 1) + ' vitórias avança.') : 'Vence para seguir em frente!');
+    return (
+      '<div class="card pm-mid-card">' +
+        '<div class="pm-mid-head">' +
+          '<h3 class="pm-mid-title">Playoffs · ' + escHtml(stageLabel) + '</h3>' +
+          '<span class="pill pill-orange" style="font-size:9.5px;padding:1px 6px;">' + escHtml(badge) + '</span>' +
+        '</div>' +
+        '<div style="font-size:11.5px;font-weight:600;color:var(--text-muted);padding:2px 0;">' + escHtml(detail) + '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderSupercupContext(fixture) {
+    var stageLabel = stageLabelFromFix(fixture, 'FINAL');
+    return (
+      '<div class="card pm-mid-card">' +
+        '<div class="pm-mid-head">' +
+          '<h3 class="pm-mid-title">🏆 Supertaça · ' + escHtml(stageLabel) + '</h3>' +
+          '<span class="pill pill-gold" style="font-size:9.5px;padding:1px 6px;">Troféu</span>' +
+        '</div>' +
+        '<div style="font-size:11.5px;font-weight:600;color:var(--text-muted);padding:2px 0;">Decisão em jogo único entre os campeões da época anterior.</div>' +
+      '</div>'
+    );
+  }
+
+  function renderLeagueCupContext(fixture) {
+    var stageLabel = stageLabelFromFix(fixture, 'Eliminatória');
+    return (
+      '<div class="card pm-mid-card">' +
+        '<div class="pm-mid-head">' +
+          '<h3 class="pm-mid-title">Taça da Liga · ' + escHtml(stageLabel) + '</h3>' +
+          '<span class="pill pill-gold" style="font-size:9.5px;padding:1px 6px;">Eliminatória</span>' +
+        '</div>' +
+        '<div style="font-size:11.5px;font-weight:600;color:var(--text-muted);padding:2px 0;">Eliminatória nacional a jogo único.</div>' +
+      '</div>'
+    );
+  }
+
   function renderIntlSpotlight(state) {
     var caps = (state.player.careerStats && state.player.careerStats.intlCaps) || 0;
+    var intl = getIntlIdentity(state);
     return (
       '<div class="card pm-mid-card">' +
         '<div class="pm-intl-spotlight">' +
-          '<span>🇵🇹 Jogo Internacional pela Seleção</span>' +
+          '<span>' + escHtml(intl.flag) + ' Jogo Internacional pela Seleção</span>' +
           '<span class="pill pill-dark" style="font-size:10px;padding:1px 6px;">' + caps + ' Inter.</span>' +
         '</div>' +
       '</div>'
@@ -567,7 +729,12 @@
       var div = NSB.data.getDivision(p.divisionId);
       var comp = fixture.competition || 'league';
       var isLeague = comp === 'league';
-      var isCup = (comp === 'cup') || isEuroClubComp(comp);
+      var isDomesticCup = comp === 'cup';
+      var isEuroClub = isEuroClubComp(comp);
+      var isPlayoffs = comp === 'playoffs';
+      var isSupercup = comp === 'supercup';
+      var isLeagueCup = comp === 'league_cup';
+      var isCup = isDomesticCup || isEuroClub || isPlayoffs || isSupercup || isLeagueCup;
       var isIntl = (comp === 'intl') || isFibaComp(comp);
 
       var fixKey = comp + '-' + fixture.homeId + '-' + fixture.awayId + '-' + state.season.round;
@@ -599,9 +766,31 @@
       var totalDrinks = (inv['nrg-can'] || 0) + (inv['recovery-massage'] || 0) + (inv['protein-shake'] || 0);
       var activeMods = NSB.core.getActiveModifierSummaries ? NSB.core.getActiveModifierSummaries(state) : [];
 
-      var contextHtml = isCup
-        ? renderCupMiniBracket(state, fixture)
-        : (isIntl ? renderIntlSpotlight(state) : renderLeagueMiniTable(state, fixture));
+      var contextHtml;
+      if (isDomesticCup) {
+        contextHtml = renderCupMiniBracket(state, fixture);
+      } else if (isEuroClub) {
+        contextHtml = renderEuroClubContext(state, fixture, comp);
+      } else if (isPlayoffs) {
+        contextHtml = renderPlayoffsContext(state, fixture);
+      } else if (isSupercup) {
+        contextHtml = renderSupercupContext(fixture);
+      } else if (isLeagueCup) {
+        contextHtml = renderLeagueCupContext(fixture);
+      } else if (isIntl) {
+        contextHtml = renderIntlSpotlight(state);
+      } else {
+        contextHtml = renderLeagueMiniTable(state, fixture);
+      }
+
+      var divBadge;
+      if (isEuroOrFibaComp(comp)) divBadge = getCompShortName(comp);
+      else if (isPlayoffs) divBadge = 'PLAYOFFS';
+      else if (isSupercup) divBadge = 'SUPERTAÇA';
+      else if (isLeagueCup) divBadge = 'TAÇA LIGA';
+      else if (isDomesticCup) divBadge = 'TAÇA';
+      else if (isIntl) divBadge = getIntlIdentity(state).short;
+      else divBadge = div.shortName;
 
       var html =
         '<div class="pm-tunnel' + heroModCls + '">' +
@@ -622,7 +811,7 @@
               '</div>' +
               '<div class="pm-tunnel-center">' +
                 '<div class="pm-tunnel-vs">VS</div>' +
-                '<div class="pm-tunnel-div">' + escHtml(isEuroOrFibaComp(comp) ? getCompShortName(comp) : (isCup ? 'TAÇA' : (isIntl ? 'POR' : div.shortName))) + '</div>' +
+                '<div class="pm-tunnel-div">' + escHtml(divBadge) + '</div>' +
               '</div>' +
               '<div class="pm-tunnel-team">' +
                 NSB.ui.icons.teamCrest(away, 42) +

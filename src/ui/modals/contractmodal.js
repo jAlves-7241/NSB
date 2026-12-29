@@ -180,10 +180,19 @@
                   statusMsg = 'Essas exigências são absurdas! Retiramos a proposta da mesa!';
                   if (NSB.core.audio) NSB.core.audio.miss();
                 } else {
-                  // Club makes a counter-offer nudged toward their max
-                  proposal.wage = Math.min(proposal.wage, Math.round((proposal.wage + maxWage) / 2));
+                  // Club makes a counter-offer strictly within its acceptable budget & clause terms
+                  proposal.wage = Math.min(proposal.wage, maxWage);
                   proposal.winBonus = Math.min(proposal.winBonus, maxWinBonus);
                   proposal.pointBonus = Math.min(proposal.pointBonus, maxPointBonus);
+                  if (clubProposedClause === 'club_priority' && proposal.fibaReleaseClause === 'free') {
+                    var remClauseCost = 1.2;
+                    remClauseCost -= Math.max(0, offer.wage - proposal.wage) / 12;
+                    remClauseCost -= Math.max(0, (offer.winBonus || div.winBonus) - proposal.winBonus) / 15;
+                    remClauseCost -= Math.max(0, (offer.pointBonus || 1) - proposal.pointBonus) * 1.1;
+                    if (Math.max(0, remClauseCost) > 0.15) {
+                      proposal.fibaReleaseClause = clubProposedClause;
+                    }
+                  }
                   statusMsg = 'É um pouco elevado para o nosso orçamento... Que tal estes valores?';
                   if (NSB.core.audio) NSB.core.audio.dilemma();
                 }

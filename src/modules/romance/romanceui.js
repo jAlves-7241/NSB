@@ -4,6 +4,17 @@
   function getMod() { return NSB.modules.romance; }
   function getData() { return NSB.modules.romanceData; }
 
+  function esc(value) {
+    if (NSB.ui && typeof NSB.ui.escapeHtml === 'function') return NSB.ui.escapeHtml(value);
+    if (value === undefined || value === null) return '';
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   /**
    * Retro NSS-style SVG portrait reflecting each girl's physical description
    * (hair color/style, skin tone, eyes, lipstick, accessories, outfit).
@@ -114,11 +125,11 @@
         '<div style="flex:1;min-width:0;">' +
           '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">' +
             '<strong style="font-family:var(--font-display);font-size:17px;text-transform:uppercase;line-height:1;">' +
-              girl.name + ' <span style="font-size:13px;color:var(--text-muted);">(' + girl.age + ')</span>' +
+              esc(girl.name) + ' <span style="font-size:13px;color:var(--text-muted);">(' + esc(girl.age) + ')</span>' +
             '</strong>' +
             '<span class="pill ' + tier.pillClass + '">' + tier.emoji + ' ' + tier.label + '</span>' +
           '</div>' +
-          '<div style="font-size:11.5px;font-weight:700;color:var(--text-muted);margin:2px 0 5px;">' + girl.profession + '</div>' +
+          '<div style="font-size:11.5px;font-weight:700;color:var(--text-muted);margin:2px 0 5px;">' + esc(girl.profession) + '</div>' +
           renderSpectrumBar(girl.spectrum) +
         '</div>' +
       '</div>'
@@ -131,7 +142,7 @@
       var deltasHtml = (res.deltas && res.deltas.length)
         ? '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px;">' +
             res.deltas.map(function (d) {
-              return '<span class="pill ' + (d.good ? 'pill-green' : 'pill-red') + '">' + d.label + '</span>';
+              return '<span class="pill ' + (d.good ? 'pill-green' : 'pill-red') + '">' + esc(d.label) + '</span>';
             }).join('') +
           '</div>'
         : '';
@@ -146,7 +157,7 @@
       if (res.offersRelationship && res.offeredGirl) {
         offerBtns =
           '<div style="display:flex;flex-direction:column;gap:7px;">' +
-            '<button class="btn btn-primary btn-block" id="rom-accept-rel">💘 ACEITAR NAMORAR COM ' + res.offeredGirl.name.split(' ')[0].toUpperCase() + '</button>' +
+            '<button class="btn btn-primary btn-block" id="rom-accept-rel">💘 ACEITAR NAMORAR COM ' + esc(res.offeredGirl.name.split(' ')[0].toUpperCase()) + '</button>' +
             '<button class="btn btn-secondary btn-block" id="rom-decline-rel">😎 "FOI SÓ UMA NOITE!" (Continuar Solteiro)</button>' +
           '</div>';
       } else {
@@ -154,8 +165,8 @@
       }
 
       modalEl.innerHTML =
-        '<div class="modal-banner">' + (res.emoji || '💘') + ' ' + (res.title || 'VIDA AMOROSA') + '</div>' +
-        '<p style="font-size:13px;line-height:1.48;margin:0 0 10px;">' + res.text + '</p>' +
+        '<div class="modal-banner">' + (res.emoji || '💘') + ' ' + esc(res.title || 'VIDA AMOROSA') + '</div>' +
+        '<p style="font-size:13px;line-height:1.48;margin:0 0 10px;">' + esc(res.text) + '</p>' +
         deltasHtml +
         pressBadgeHtml +
         offerBtns;
@@ -202,7 +213,7 @@
       modalEl.innerHTML =
         '<div class="modal-banner">👙 LINGERIE, FANTASIAS & SEDUÇÃO</div>' +
         '<p style="font-size:12px;margin:0 0 8px;">' +
-          'Experiências atrevidas e privadas com <strong>' + girl.name + '</strong>! Cada uma que desbloqueares (<strong>' + unlocked.length + '/' + exps.length + '</strong>) passa a aparecer na <em>Noite no Quarto (Normal)</em> com ela — sem risco de chantagem!' +
+          'Experiências atrevidas e privadas com <strong>' + esc(girl.name) + '</strong>! Cada uma que desbloqueares (<strong>' + unlocked.length + '/' + exps.length + '</strong>) passa a aparecer na <em>Noite no Quarto (Normal)</em> com ela — sem risco de chantagem!' +
         '</p>' +
         '<button class="btn btn-gold btn-block btn-sm mb-8" data-exp-id="random">🎲 Surpresa — Deixa-a Escolher!</button>' +
         '<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">' +
@@ -263,20 +274,20 @@
 
     NSB.ui.router.showModal(function (modalEl, close) {
       modalEl.innerHTML =
-        '<div class="modal-banner">🖤 BDSM & JOGOS DE PODER · ' + girl.name.split(' ')[0].toUpperCase() + '</div>' +
+        '<div class="modal-banner">🖤 BDSM & JOGOS DE PODER · ' + esc(girl.name.split(' ')[0].toUpperCase()) + '</div>' +
         '<div style="background:#161922;color:#FFF;border:2px solid #000;padding:9px 10px;margin-bottom:10px;font-size:12px;">' +
           '<div class="flex-between" style="margin-bottom:4px;">' +
-            '<strong>' + tierObj.emoji + ' ' + tierObj.name + '</strong>' +
-            '<span class="pill pill-orange">' + roleObj.emoji + ' ' + roleObj.short + '</span>' +
+            '<strong>' + tierObj.emoji + ' ' + esc(tierObj.name) + '</strong>' +
+            '<span class="pill pill-orange">' + roleObj.emoji + ' ' + esc(roleObj.short) + '</span>' +
           '</div>' +
-          '<div style="color:#CBD5E1;font-size:11.5px;margin-bottom:4px;">' + tierObj.desc + '</div>' +
+          '<div style="color:#CBD5E1;font-size:11.5px;margin-bottom:4px;">' + esc(tierObj.desc) + '</div>' +
           '<div style="font-size:11px;color:var(--gold);font-weight:700;">' +
             '🔥 Intimidade: ' + girl.intimacy + '% · Sessões: ' + (girl.bdsmSessions || 0) +
-            (girl.safeword ? (' · 🔐 Safeword: ' + girl.safeword) : '') +
+            (girl.safeword ? (' · 🔐 Safeword: ' + esc(girl.safeword)) : '') +
           '</div>' +
           (tier < 3
-            ? '<div style="font-size:10.5px;color:#94A3B8;margin-top:3px;">Próximo patamar: <strong>' + nextTierObj.name + '</strong> (' + nextTierObj.desc + ')</div>'
-            : '<div style="font-size:10.5px;color:#FCA5A5;margin-top:3px;">😈 Patamar máximo atingido com ' + girl.name.split(' ')[0] + '!</div>') +
+            ? '<div style="font-size:10.5px;color:#94A3B8;margin-top:3px;">Próximo patamar: <strong>' + esc(nextTierObj.name) + '</strong> (' + esc(nextTierObj.desc) + ')</div>'
+            : '<div style="font-size:10.5px;color:#FCA5A5;margin-top:3px;">😈 Patamar máximo atingido com ' + esc(girl.name.split(' ')[0]) + '!</div>') +
         '</div>' +
 
         '<div style="font-family:var(--font-display);font-weight:900;font-size:13px;text-transform:uppercase;margin-bottom:6px;">Escolhe o Sentido da Sessão (-€' + costCash + ', -' + costEnergy + '⚡)</div>' +
@@ -304,7 +315,7 @@
         '<div class="divider"></div>' +
         '<div style="font-family:var(--font-display);font-weight:900;font-size:13px;text-transform:uppercase;margin-bottom:5px;">🎯 Aposta Picante Para o Próximo Jogo (Grátis!)</div>' +
         (girl.activeBet
-          ? '<div style="font-size:11.5px;font-weight:700;background:#FFF4EE;border:1.5px solid var(--orange);padding:7px 9px;margin-bottom:10px;">' + girl.activeBet.desc + '</div>'
+          ? '<div style="font-size:11.5px;font-weight:700;background:#FFF4EE;border:1.5px solid var(--orange);padding:7px 9px;margin-bottom:10px;">' + esc(girl.activeBet.desc) + '</div>'
           : '<p style="font-size:11.5px;color:var(--text-muted);margin:0 0 6px;">Se jogares bem (Nota ≥ 7.0/7.2) cobras o prémio em casa; se falhares, há <strong>sessão de castigo</strong> após o jogo!</p>' +
             '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;margin-bottom:10px;">' +
               '<button class="btn btn-secondary btn-sm" data-bet-role="player_dom">👑 Aposta Dom</button>' +
@@ -390,12 +401,12 @@
             '<div style="flex:1;min-width:0;">' +
               '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">' +
                 '<div style="font-family:var(--font-display);font-weight:900;font-size:21px;color:#FFF;text-transform:uppercase;line-height:1;">' +
-                  girl.name + ' <span style="color:var(--gold);font-size:15px;">' + girl.age + 'a</span>' +
+                  esc(girl.name) + ' <span style="color:var(--gold);font-size:15px;">' + esc(girl.age) + 'a</span>' +
                 '</div>' +
                 '<span class="pill ' + tier.pillClass + '">' + tier.emoji + ' ' + tier.label + '</span>' +
               '</div>' +
-              '<div style="font-size:12px;color:var(--gold);font-weight:700;margin-top:2px;">' + girl.profession + '</div>' +
-              '<div style="font-size:11.5px;color:var(--text-light-muted);line-height:1.38;margin-top:5px;">' + girl.physicalDesc + '</div>' +
+              '<div style="font-size:12px;color:var(--gold);font-weight:700;margin-top:2px;">' + esc(girl.profession) + '</div>' +
+              '<div style="font-size:11.5px;color:var(--text-light-muted);line-height:1.38;margin-top:5px;">' + esc(girl.physicalDesc) + '</div>' +
             '</div>' +
           '</div>' +
 
@@ -420,13 +431,13 @@
 
           (girl.activeBet
             ? '<div style="margin-top:8px;padding:6px 8px;background:rgba(242,84,27,0.18);border-left:3px solid var(--orange);font-size:11px;color:#FED7AA;font-weight:700;">' +
-                '🎯 <strong>Aposta Ativa:</strong> ' + girl.activeBet.desc +
+                '🎯 <strong>Aposta Ativa:</strong> ' + esc(girl.activeBet.desc) +
               '</div>'
             : '') +
 
           '<div class="profile-chip-row">' +
-            '<span class="profile-chip" style="border-color:#A855F7;color:#E9D5FF;">' + bdsmRoleObj.emoji + ' ' + bdsmRoleObj.short + ' · ' + bdsmTierObj.name + '</span>' +
-            (girl.safeword ? '<span class="profile-chip">🔐 ' + girl.safeword + '</span>' : '') +
+            '<span class="profile-chip" style="border-color:#A855F7;color:#E9D5FF;">' + bdsmRoleObj.emoji + ' ' + esc(bdsmRoleObj.short) + ' · ' + esc(bdsmTierObj.name) + '</span>' +
+            (girl.safeword ? '<span class="profile-chip">🔐 ' + esc(girl.safeword) + '</span>' : '') +
             (girl.isMatureActress ? '<span class="profile-chip" style="border-color:#EF4444;color:#FCA5A5;">🎬 Estrela Matura +18</span>' : '') +
             (girlUnlocked.length > 0
               ? '<span class="profile-chip" style="border-color:#4ADE80;color:#86EFAC;">✨ ' + girlUnlocked.length + '/' + lightTotal + ' Truques no Normal</span>'
@@ -540,12 +551,12 @@
               '<div style="flex:1;min-width:0;">' +
                 '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">' +
                   '<div style="font-family:var(--font-display);font-weight:900;font-size:18px;text-transform:uppercase;line-height:1.05;">' +
-                    cand.name + ' <span style="color:var(--text-muted);font-size:14px;">(' + cand.age + 'a)</span>' +
+                    esc(cand.name) + ' <span style="color:var(--text-muted);font-size:14px;">(' + esc(cand.age) + 'a)</span>' +
                   '</div>' +
                   '<span class="pill ' + cTier.pillClass + '">' + cTier.emoji + ' ' + cTier.label + '</span>' +
                 '</div>' +
-                '<div style="font-size:11.5px;font-weight:800;color:var(--orange-dark);margin-top:2px;">' + cand.profession + '</div>' +
-                '<p style="font-size:11.5px;line-height:1.38;color:var(--text-dark);margin:5px 0 6px;">' + cand.physicalDesc + '</p>' +
+                '<div style="font-size:11.5px;font-weight:800;color:var(--orange-dark);margin-top:2px;">' + esc(cand.profession) + '</div>' +
+                '<p style="font-size:11.5px;line-height:1.38;color:var(--text-dark);margin:5px 0 6px;">' + esc(cand.physicalDesc) + '</p>' +
                 renderSpectrumBar(cand.spectrum) +
               '</div>' +
             '</div>' +
@@ -584,8 +595,8 @@
                   '<div class="item-left">' +
                     girlPortrait(ex, 38) +
                     '<div>' +
-                      '<div class="item-name" style="font-size:14px;">' + ex.name + ' <span style="font-size:11px;color:var(--text-muted);">(' + exTier.emoji + ' ' + exTier.label + ')</span></div>' +
-                      '<div class="item-desc">' + ex.profession + ' · Fim: ' + reasonTxt + '</div>' +
+                      '<div class="item-name" style="font-size:14px;">' + esc(ex.name) + ' <span style="font-size:11px;color:var(--text-muted);">(' + exTier.emoji + ' ' + exTier.label + ')</span></div>' +
+                      '<div class="item-desc">' + esc(ex.profession) + ' · Fim: ' + reasonTxt + '</div>' +
                     '</div>' +
                   '</div>' +
                   (exSec > 0

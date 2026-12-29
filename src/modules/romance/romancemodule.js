@@ -589,9 +589,11 @@
     }
     syncLegacyPartner(state);
 
-    // Clear any stale pending couple dilemma for the ex you just broke up with
+    rm.pendingBetPayoff = null;
+    // Clear any stale pending couple dilemma or BDSM bet payoff for the ex you just broke up with
     if (state.pendingEvent && state.pendingEvent.providerId === 'romance' &&
-        state.pendingEvent.event && state.pendingEvent.event.kind === 'couple_custom') {
+        state.pendingEvent.event &&
+        (state.pendingEvent.event.kind === 'couple_custom' || state.pendingEvent.event.kind === 'bdsm_bet_payoff')) {
       state.pendingEvent = null;
     }
 

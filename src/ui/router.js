@@ -10,11 +10,87 @@
   var CHROME_ROUTES = ['hub', 'life', 'skills', 'shop', 'league', 'postMatch'];
   var TAB_ROUTES = ['hub', 'life', 'skills', 'shop', 'league'];
 
+  function escapeHtml(value) {
+    if (value === undefined || value === null) return '';
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  NSB.ui.escapeHtml = escapeHtml;
+
   function cleanupCurrentScreen() {
     var prev = NSB.ui.screens[currentRoute];
     if (prev && typeof prev.cleanup === 'function') {
       prev.cleanup();
     }
+  }
+
+  function bindTopBarActions(root) {
+    if (!root) return;
+    root.querySelectorAll('[data-action="go-cover"]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        if (NSB.core.audio) NSB.core.audio.click();
+        if (NSB.ui.screens.onboarding && NSB.ui.screens.onboarding.setView) {
+          NSB.ui.screens.onboarding.setView('cover');
+        }
+        NSB.ui.router.go('onboarding');
+      });
+    });
+
+    root.querySelectorAll('[data-action="drink-energy-stock"]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var st = NSB.core.store.getState();
+        if (!st) return;
+        var inv = (st.player.inventory && st.player.inventory.consumables) || {};
+        var totalDrinks = (inv['nrg-can'] || 0) + (inv['recovery-massage'] || 0) + (inv['protein-shake'] || 0);
+        if (totalDrinks <= 0) {
+          NSB.ui.router.toast('Sem bebidas em stock! Compra mais na Loja.', 'danger');
+          return;
+        }
+        if (st.player.energy >= 100) {
+          NSB.ui.router.toast('Energia já está no máximo (100%)!');
+          return;
+        }
+        var res;
+        NSB.core.store.update(function (draft) {
+          res = NSB.systems.career.drinkQuickEnergy(draft);
+        });
+        if (res) NSB.ui.router.toast(res.msg, res.ok ? 'success' : 'danger');
+      });
+    });
+
+    root.querySelectorAll('[data-action="open-energy-shop"]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        if (NSB.core.audio) NSB.core.audio.click();
+        NSB.ui.screens.shop.setSubTab('energy');
+        NSB.ui.router.go('shop');
+      });
+    });
+
+    root.querySelectorAll('[data-action="open-shop"]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        if (NSB.core.audio) NSB.core.audio.click();
+        NSB.ui.router.go('shop');
+      });
+    });
+  }
+
+  function refreshTopBarOnly(shellRoot) {
+    if (!shellRoot) return;
+    var state = NSB.core.store.getState();
+    if (!state) return;
+    var oldTopBar = shellRoot.querySelector('.top-bar');
+    if (!oldTopBar) return;
+    var wrapper = document.createElement('div');
+    wrapper.innerHTML = NSB.ui.components.topBar.render(state);
+    var newTopBar = wrapper.firstElementChild;
+    if (!newTopBar) return;
+    oldTopBar.parentNode.replaceChild(newTopBar, oldTopBar);
+    bindTopBarActions(newTopBar);
   }
 
   NSB.ui.router = {
@@ -34,6 +110,13 @@
 
       NSB.core.store.subscribe(function () {
         if (currentRoute !== 'match' && currentRoute !== 'onboarding') {
+          if (currentRoute === 'skills' &&
+              NSB.ui.screens.skills &&
+              typeof NSB.ui.screens.skills.isDrillActive === 'function' &&
+              NSB.ui.screens.skills.isDrillActive()) {
+            refreshTopBarOnly(shellRoot);
+            return;
+          }
           var screen = shellRoot.querySelector('.screen-content');
           var scrollTop = screen ? screen.scrollTop : 0;
           NSB.ui.router.render();
@@ -83,52 +166,7 @@
         '</div>';
 
       // Bind TopBar shortcuts: cover/save menu, energy stock drink, and shop
-      shellRoot.querySelectorAll('[data-action="go-cover"]').forEach(function (el) {
-        el.addEventListener('click', function () {
-          if (NSB.core.audio) NSB.core.audio.click();
-          if (NSB.ui.screens.onboarding && NSB.ui.screens.onboarding.setView) {
-            NSB.ui.screens.onboarding.setView('cover');
-          }
-          NSB.ui.router.go('onboarding');
-        });
-      });
-
-      shellRoot.querySelectorAll('[data-action="drink-energy-stock"]').forEach(function (el) {
-        el.addEventListener('click', function () {
-          var st = NSB.core.store.getState();
-          if (!st) return;
-          var inv = (st.player.inventory && st.player.inventory.consumables) || {};
-          var totalDrinks = (inv['nrg-can'] || 0) + (inv['recovery-massage'] || 0) + (inv['protein-shake'] || 0);
-          if (totalDrinks <= 0) {
-            NSB.ui.router.toast('Sem bebidas em stock! Compra mais na Loja.', 'danger');
-            return;
-          }
-          if (st.player.energy >= 100) {
-            NSB.ui.router.toast('Energia já está no máximo (100%)!');
-            return;
-          }
-          var res;
-          NSB.core.store.update(function (draft) {
-            res = NSB.systems.career.drinkQuickEnergy(draft);
-          });
-          if (res) NSB.ui.router.toast(res.msg, res.ok ? 'success' : 'danger');
-        });
-      });
-
-      shellRoot.querySelectorAll('[data-action="open-energy-shop"]').forEach(function (el) {
-        el.addEventListener('click', function () {
-          if (NSB.core.audio) NSB.core.audio.click();
-          NSB.ui.screens.shop.setSubTab('energy');
-          NSB.ui.router.go('shop');
-        });
-      });
-
-      shellRoot.querySelectorAll('[data-action="open-shop"]').forEach(function (el) {
-        el.addEventListener('click', function () {
-          if (NSB.core.audio) NSB.core.audio.click();
-          NSB.ui.router.go('shop');
-        });
-      });
+      bindTopBarActions(shellRoot);
 
       // Bind BottomNav (including Center Orange JOGAR CTA!)
       shellRoot.querySelectorAll('[data-nav]').forEach(function (btn) {
@@ -157,8 +195,8 @@
           console.error('Screen render error (' + currentRoute + '):', err);
           screenRoot.innerHTML =
             '<div class="card" style="border-color:var(--red);">' +
-              '<h3 class="card-title mb-8" style="color:var(--red);">⚠️ Erro ao carregar ecrã (' + currentRoute + ')</h3>' +
-              '<p style="font-size:12px;margin:0 0 10px;">' + (err && err.message ? err.message : 'Erro inesperado.') + '</p>' +
+              '<h3 class="card-title mb-8" style="color:var(--red);">⚠️ Erro ao carregar ecrã (' + escapeHtml(currentRoute) + ')</h3>' +
+              '<p style="font-size:12px;margin:0 0 10px;">' + escapeHtml(err && err.message ? err.message : 'Erro inesperado.') + '</p>' +
               '<button class="btn btn-primary btn-block" id="err-back-hub">VOLTAR AO HUB</button>' +
             '</div>';
           var backBtn = screenRoot.querySelector('#err-back-hub');

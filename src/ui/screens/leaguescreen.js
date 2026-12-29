@@ -7,6 +7,7 @@
   var viewCountryId = null;
   var viewDivisionId = null;
   var viewEuroCompId = null;
+  var lastCareerKey = null;
   var EURO_COMP_IDS = ['euroleague', 'eurocup', 'fiba_bcl', 'fiba_europe_cup'];
   var EURO_COMP_FALLBACK_NAMES = {
     euroleague: 'Liga Continental Elite',
@@ -163,9 +164,41 @@
     return 'Equipa';
   }
 
+  function getIntlFlag(state) {
+    var isWorld = Boolean(NSB.core && typeof NSB.core.isWorldSave === 'function' && NSB.core.isWorldSave(state));
+    var p = (state && state.player) || {};
+    if (p.countryId && NSB.data && typeof NSB.data.getCountry === 'function') {
+      var c = NSB.data.getCountry(p.countryId);
+      if (c && c.flag) return String(c.flag);
+    }
+    if (!isWorld || p.countryId === 'prt') return '🇵🇹';
+    return '🌍';
+  }
+
   function ruleTextFromRaw(raw) {
     if (raw === undefined || raw === null) return '';
     if (typeof raw === 'object') {
+      var objType = raw.type !== undefined && raw.type !== null ? String(raw.type).toLowerCase() : '';
+      var range = Array.isArray(raw.playInRange) && raw.playInRange.length >= 2 ? raw.playInRange : null;
+      if (objType === 'playin_top10') {
+        return 'Top 6 + Play-In (7.º–10.º)';
+      }
+      if (objType === 'top8') {
+        return 'Top 8';
+      }
+      if (objType === 'promo_top9') {
+        return '1.º Direto + Playoffs 2.º–9.º';
+      }
+      if (objType === 'promo_top8') {
+        if (Number(raw.directQualifiers) === 1) return '1.º Direto + Playoffs 2.º–8.º';
+        return 'Top 8 (Playoffs Subida)';
+      }
+      if (objType === 'promo_top4') {
+        return 'Top 4 (Playoffs Subida)';
+      }
+      if (range && Number(raw.directQualifiers) > 0 && objType.indexOf('playin') >= 0) {
+        return 'Top ' + raw.directQualifiers + ' + Play-In (' + range[0] + '.º–' + range[1] + '.º)';
+      }
       var nested = firstDefined(raw, ['label', 'name', 'title', 'text', 'description', 'code', 'type', 'mode', 'format', 'policy', 'id']);
       return ruleTextFromRaw(nested);
     }
@@ -173,6 +206,13 @@
     if (!text) return '';
     var low = text.toLowerCase();
     if (low === 'none' || low === 'no_promotion' || low === 'sem_subida') return 'Sem subida';
+    if (low === 'playin_top10') return 'Top 6 + Play-In (7.º–10.º)';
+    if (low === 'promo_top9') return '1.º Direto + Playoffs 2.º–9.º';
+    if (low === 'promo_top8') return 'Top 8 (Playoffs Subida)';
+    if (low === 'promo_top4') return 'Top 4 (Playoffs Subida)';
+    if (low === 'direct_plus_playoff') return '1.º Direto + Playoffs';
+    if (low === 'playoff_finalists') return 'Finalistas sobem';
+    if (low === 'playoff_champion') return 'Campeão dos Playoffs sobe';
     if (/^[a-z0-9_\-]+$/.test(low)) {
       if (/top[\s_-]*6/.test(low) || (/play[\s_-]*in/.test(low) && /6/.test(low))) return 'Top 6 + Play-In';
       if (/top[\s_-]*8/.test(low) || low === '8') return 'Top 8';
@@ -196,6 +236,24 @@
       var dn = Number(direct);
       if (isFinite(dn) && dn > 0) return Math.floor(dn);
     }
+    if (formatRaw && typeof formatRaw === 'object') {
+      var fmtType = formatRaw.type !== undefined && formatRaw.type !== null ? String(formatRaw.type).toLowerCase() : '';
+      if (fmtType === 'playin_top10') return 6;
+      if (fmtType === 'top8') return 8;
+      if (fmtType === 'promo_top9') return 9;
+      if (fmtType === 'promo_top8') return 8;
+      if (fmtType === 'promo_top4') return 4;
+      if (Array.isArray(formatRaw.playInRange) && formatRaw.playInRange.length >= 2) {
+        var upper = Number(formatRaw.playInRange[1]);
+        if (isFinite(upper) && upper > 0) {
+          return fmtType.indexOf('playin') >= 0 && Number(formatRaw.directQualifiers) > 0
+            ? Math.floor(Number(formatRaw.directQualifiers))
+            : Math.floor(upper);
+        }
+      }
+      var dirQ = Number(formatRaw.directQualifiers);
+      if (isFinite(dirQ) && dirQ > 0) return Math.floor(dirQ);
+    }
     var text = '';
     if (formatRaw !== undefined && formatRaw !== null) {
       if (typeof formatRaw === 'object') {
@@ -206,7 +264,8 @@
       }
     }
     var low = text.toLowerCase();
-    if (/top[\s_-]*6/.test(low) || /play[\s_-]*in/.test(low)) return 6;
+    if (/play[\s_-]*in/.test(low) || /top[\s_-]*6/.test(low)) return 6;
+    if (/top[\s_-]*9/.test(low)) return 9;
     if (/top[\s_-]*4/.test(low)) return 4;
     if (/top[\s_-]*2/.test(low)) return 2;
     if (/top[\s_-]*8/.test(low)) return 8;
@@ -234,7 +293,9 @@
   function getPromotionPolicyLabel(div) {
     var raw = (div && div.promotionPolicy !== undefined && div.promotionPolicy !== null && div.promotionPolicy !== '')
       ? div.promotionPolicy
-      : firstDefined(div, ['promoPolicy', 'promotionRule', 'promotionRules', 'promotionLabel', 'promoLabel']);
+      : (div && div.playoffFormat && typeof div.playoffFormat === 'object' && div.playoffFormat.promoPolicy
+        ? div.playoffFormat.promoPolicy
+        : firstDefined(div, ['promoPolicy', 'promotionRule', 'promotionRules', 'promotionLabel', 'promoLabel']));
     var label = ruleTextFromRaw(raw);
     if (label) return label;
     var tier = numOr(div && div.tier, 0);
@@ -1839,6 +1900,19 @@
 
       var player = state.player || {};
       var season = state.season || {};
+      var careerKey = [
+        player.name || '',
+        player.teamId || '',
+        player.divisionId || '',
+        numOr(season.number, 1)
+      ].join('|');
+      if (lastCareerKey !== null && lastCareerKey !== careerKey) {
+        viewCountryId = null;
+        viewDivisionId = null;
+        viewEuroCompId = null;
+      }
+      lastCareerKey = careerKey;
+
       var isWorld = Boolean(typeof NSB.core.isWorldSave === 'function' && NSB.core.isWorldSave(state));
       var isWorldV3 = isWorld && isWorldV3State(state);
       if (subTab === 'playoffs' && !isWorld) subTab = 'table';
@@ -1970,15 +2044,32 @@
         var promoSpots = isWorld ? Math.max(0, Math.floor(numOr(viewedDiv && viewedDiv.promoSpots, 0))) : 0;
         var relegSpots = isWorld ? Math.max(0, Math.floor(numOr(viewedDiv && viewedDiv.relegSpots, 0))) : 0;
         var totalTeams = standings.length;
+        var t1Format = (isWorld && viewedTier === 1 && viewedDiv) ? viewedDiv.playoffFormat : null;
+        var t1PlayInEnd = (t1Format && Array.isArray(t1Format.playInRange) && t1Format.playInRange.length >= 2)
+          ? Math.floor(numOr(t1Format.playInRange[1], 0))
+          : 0;
+        var t1DirectSpots = (isWorld && viewedTier === 1)
+          ? getPlayoffSpots(viewedDiv, t1Format)
+          : 0;
+        var t1HasPlayIn = Boolean(t1Format && String(t1Format.type || '').toLowerCase().indexOf('playin') >= 0 && t1PlayInEnd > t1DirectSpots);
 
         var rowsHtml = standings.map(function (row, idx) {
           var team = resolveTeam(row && row.teamId);
           var teamName = team.name !== undefined && team.name !== null ? String(team.name) : 'Equipa';
           var isMe = String(row && row.teamId) === String(player.teamId);
           var cls = [];
+          var rowStyle = '';
           if (isMe) cls.push('row-player');
           if (isWorld) {
-            if (promoSpots > 0 && viewedTier > 1 && idx < promoSpots) cls.push('row-promo');
+            if (viewedTier === 1) {
+              if (idx < t1DirectSpots) cls.push('row-promo');
+              else if (t1HasPlayIn && idx < t1PlayInEnd) {
+                cls.push('row-playin');
+                if (!isMe) rowStyle = 'border-left:3px solid var(--gold-dark);';
+              }
+            } else if (promoSpots > 0 && viewedTier > 1 && idx < promoSpots) {
+              cls.push('row-promo');
+            }
             if (relegSpots > 0 && idx >= totalTeams - relegSpots) cls.push('row-releg');
           } else {
             if (idx < 2 && player.divisionId > 1) cls.push('row-promo');
@@ -1986,7 +2077,7 @@
           }
           var diff = numOr(row && row.pf, 0) - numOr(row && row.pa, 0);
           return (
-            '<tr class="' + cls.join(' ') + '">' +
+            '<tr class="' + cls.join(' ') + '"' + (rowStyle ? ' style="' + rowStyle + '"' : '') + '>' +
               '<td>' + (idx + 1) + '</td>' +
               '<td>' + esc(teamName) + (isMe ? ' ★' : '') + '</td>' +
               '<td class="num-col">' + esc(numOr(row && row.played, 0)) + '</td>' +
@@ -2003,8 +2094,12 @@
           legendHtml = '';
           if (viewedTier === 1) {
             legendHtml += '<span style="color:var(--gold-dark);">★ 1.º: Campeão Nacional</span>';
-            var playoffSpots = promoSpots > 0 ? promoSpots : 8;
-            legendHtml += '<span style="color:var(--green-dark);">■ Top ' + playoffSpots + ': Playoffs</span>';
+            if (t1HasPlayIn) {
+              legendHtml += '<span style="color:var(--green-dark);">■ Top ' + t1DirectSpots + ': Playoffs</span>';
+              legendHtml += '<span style="color:var(--gold-dark);">■ ' + (t1DirectSpots + 1) + '–' + t1PlayInEnd + ': Play-In</span>';
+            } else {
+              legendHtml += '<span style="color:var(--green-dark);">■ Top ' + t1DirectSpots + ': Playoffs</span>';
+            }
           } else if (viewedTier > 1 && promoSpots > 0) {
             legendHtml += '<span style="color:var(--green-dark);">■ Top ' + promoSpots + ': Subida</span>';
           }
@@ -2072,7 +2167,7 @@
             html +=
               '<div class="flex-between" style="padding:6px 6px;border-bottom:1.5px solid var(--border-ink);background:#FEF3C7;border-left:3px solid var(--gold-dark);margin-bottom:2px;gap:6px;">' +
                 '<span style="font-family:var(--font-display);font-size:12px;font-weight:900;color:var(--orange-dark);width:48px;">' + esc(fmtShortDate(cal.specialMatchDay)) + '</span>' +
-                '<span style="font-size:12px;font-weight:800;flex:1;">' + (sm.competition === 'cup' ? '🏆 ' : '🇵🇹 ') + esc(shShort) + ' vs ' + esc(saShort) + '</span>' +
+                '<span style="font-size:12px;font-weight:800;flex:1;">' + (sm.competition === 'cup' ? '🏆 ' : (esc(getIntlFlag(state)) + ' ')) + esc(shShort) + ' vs ' + esc(saShort) + '</span>' +
                 '<span class="pill pill-orange">PRÓXIMO</span>' +
               '</div>';
           }
