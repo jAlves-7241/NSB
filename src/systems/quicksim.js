@@ -263,7 +263,9 @@
     usageRate = clamp(usageRate, 0.08, 0.30);
 
     var teamChem = 50;
-    if (state && typeof state.teamChemistry === 'number' && isFinite(state.teamChemistry)) {
+    if (p.relations && typeof p.relations.team === 'number' && isFinite(p.relations.team)) {
+      teamChem = p.relations.team;
+    } else if (state && typeof state.teamChemistry === 'number' && isFinite(state.teamChemistry)) {
       teamChem = state.teamChemistry;
     } else if (state && state.team && typeof state.team.chemistry === 'number' && isFinite(state.team.chemistry)) {
       teamChem = state.team.chemistry;
@@ -880,6 +882,7 @@
     if (stats.assists >= 10) ddCount += 1;
     if (stats.rebounds >= 10) ddCount += 1;
     if (stats.steals >= 10) ddCount += 1;
+    if (stats.blocks >= 10) ddCount += 1;
 
     var energyOutcome = estimateEnergyOutcome(
       state, playedMinutes, workRate, loadManagement, effSkills

@@ -116,6 +116,7 @@
       p.relations.coach = NSB.core.clamp(p.relations.coach + (quality === 'perfect' ? 3 : 1), 0, 100);
 
       var meta = SKILL_META.find(function (m) { return m.key === skillKey; });
+      if (!meta) return { ok: false, msg: 'Habilidade inválida.' };
       var starTxt = typeof starsEarned === 'number' ? ' (' + starsEarned + '/3★)' : '';
       return {
         ok: true,

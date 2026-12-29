@@ -1328,7 +1328,7 @@
 
     tier.statusScore = statusScore;
     tier.playerOvr = playerOvr;
-    tier.teamRating = team.rating;
+    tier.teamRating = teamRating;
     tier.ovrGap = ovrGap;
     tier.formScore = formInfo.score;
     tier.formLabel = formInfo.label;

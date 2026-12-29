@@ -205,7 +205,10 @@
 
   function getGlobalRound(state) {
     if (!state || !state.season) return 1;
-    return ((state.season.number || 1) - 1) * 14 + (state.season.round || 0) + 1;
+    var roundsPerSeason = (state.season.totalRounds && state.season.totalRounds > 0)
+      ? Math.max(40, state.season.totalRounds)
+      : 40;
+    return ((state.season.number || 1) - 1) * roundsPerSeason + (state.season.round || 0) + 1;
   }
 
   /**
@@ -751,8 +754,13 @@
 
     var deltas = NSB.systems.event.applyGenericEffects(state, outcome.effects || {});
     if (act.costCash > 0) deltas.unshift({ label: '-€' + act.costCash, good: false });
-    if (act.costEnergy > 0 && !(outcome.effects && outcome.effects.energy)) {
-      deltas.push({ label: '-' + act.costEnergy + '⚡', good: false });
+    if (act.costEnergy > 0) {
+      var effEnergy = (outcome.effects && typeof outcome.effects.energy === 'number') ? outcome.effects.energy : 0;
+      if (effEnergy === 0) {
+        deltas.push({ label: '-' + act.costEnergy + '⚡', good: false });
+      } else {
+        deltas.unshift({ label: '-' + act.costEnergy + '⚡ custo', good: false });
+      }
     }
     if (outcome.intimacyGain) {
       var intGained = addIntimacy(girl, outcome.intimacyGain);
@@ -1664,8 +1672,13 @@
 
     var deltas = NSB.systems.event.applyGenericEffects(state, outcome.effects || {});
     if (act.costCash > 0) deltas.unshift({ label: '-€' + act.costCash, good: false });
-    if (act.costEnergy > 0 && !(outcome.effects && outcome.effects.energy)) {
-      deltas.push({ label: '-' + act.costEnergy + '⚡', good: false });
+    if (act.costEnergy > 0) {
+      var effEnergy = (outcome.effects && typeof outcome.effects.energy === 'number') ? outcome.effects.energy : 0;
+      if (effEnergy === 0) {
+        deltas.push({ label: '-' + act.costEnergy + '⚡', good: false });
+      } else {
+        deltas.unshift({ label: '-' + act.costEnergy + '⚡ custo', good: false });
+      }
     }
     if (outcome.modifierId) {
       var appliedSMod = applyMatchModifier(state, outcome.modifierId);

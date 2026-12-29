@@ -340,14 +340,19 @@
     return Infinity;
   }
 
-  function queueNextChronologicalWorldSpecial(state) {
+  function queueNextChronologicalWorldSpecial(state, maxDayOverride) {
     if (!state || !state.season) return false;
     if (state.season.finished || state.season.pendingSpecialMatch) return false;
     if (state.season.phase === 'offseason' || state.season.phase === 'intl_summer') return false;
     var europe = NSB.systems && NSB.systems.europe;
     if (!europe) return false;
-    var nextLeagueDay = getNextWorldLeagueDay(state);
-    var maxDay = nextLeagueDay === Infinity ? Infinity : (nextLeagueDay - 1);
+    var maxDay;
+    if (typeof maxDayOverride === 'number' && isFinite(maxDayOverride)) {
+      maxDay = maxDayOverride;
+    } else {
+      var nextLeagueDay = getNextWorldLeagueDay(state);
+      maxDay = nextLeagueDay === Infinity ? Infinity : (nextLeagueDay - 1);
+    }
     var euroMatch = null;
     var fibaMatch = null;
     if (typeof europe.getNextPlayerEuroMatch === 'function') {
@@ -1400,6 +1405,7 @@
     state.season.supercups = {};
     state.season.domesticCups = {};
     state.season.movements = null;
+    state.season.awards = null;
     state.season._playoffsPendingAfterCup = false;
     state.season._worldPlayoffTrophyAwarded = false;
     state.season.playoffs = null;
@@ -2858,13 +2864,13 @@
             if (europe && typeof europe.advanceEuropeToDay === 'function') {
               try { europe.advanceEuropeToDay(state, playedDay, simFnEurope); } catch (eE5) { /* ignore */ }
             }
-            // Interleave continental/FIBA midweek matches during the Playoffs before the next playoff game
-            if (queueNextChronologicalWorldSpecial(state)) {
-              return roundLog;
-            }
             var playoffDay = (typeof nextPlayoff.day === 'number' && isFinite(nextPlayoff.day))
               ? nextPlayoff.day
               : resolvePlayoffStartDay(getScheduleRulesForState(state));
+            // Interleave continental/FIBA midweek matches strictly before the next playoff game
+            if (queueNextChronologicalWorldSpecial(state, playoffDay - 1)) {
+              return roundLog;
+            }
             var pPending = queueWorldSpecialMatch(state, 'playoffs', nextPlayoff, {
               day: playoffDay,
               phase: 'playoffs',
@@ -3625,10 +3631,61 @@
       }
     },
 
+    ensureEuroOverlapDilemmaHook: ensureEuroOverlapDilemmaHook,
+
     syncCupAfterTransfer: function (state, oldTeamId, newTeamId) {
       var cup = state.season && state.season.cup;
       var pending = state.season && state.season.pendingSpecialMatch;
       var isPendingCup = Boolean(pending && pending.competition === 'cup');
+
+      // World v3 uses 6-stage playoffsystem pyramid cup brackets (series.finished, not m.played)
+      if (isWorldSave(state) && cup && cup.pyramidCup) {
+        var P = NSB.systems && NSB.systems.playoffs;
+        var newCountry = getStateCountryId(state);
+        var switchedCup = null;
+        if (state.season.domesticCups && Object.prototype.hasOwnProperty.call(state.season.domesticCups, newCountry)) {
+          switchedCup = state.season.domesticCups[newCountry];
+        }
+        if (switchedCup && switchedCup !== cup) {
+          if (isPendingCup && !cup.finished && P && typeof P.advanceAiOnlyStage === 'function') {
+            P.advanceAiOnlyStage(cup, makePlayoffSimFn(state, cup.countryId || newCountry));
+            syncCupLegacyAliases(cup);
+            finalizeCupBracketMeta(state, cup);
+          }
+          cup = switchedCup;
+          state.season.cup = cup;
+          if (isPendingCup) {
+            state.season.pendingSpecialMatch = null;
+            isPendingCup = false;
+          }
+        }
+        if (!cup || cup.finished || cup.winnerId || !P) {
+          if (isPendingCup) state.season.pendingSpecialMatch = null;
+          return;
+        }
+        var nextCupMatch = typeof P.getNextPlayerMatch === 'function' ? P.getNextPlayerMatch(cup, newTeamId) : null;
+        if (nextCupMatch) {
+          cup.alive = true;
+          if (isPendingCup) {
+            queueWorldSpecialMatch(state, 'cup', nextCupMatch, {
+              useScheduleSpecialDay: true,
+              competitionName: getCupTitle(cup, state)
+            });
+          }
+        } else {
+          cup.alive = typeof P.isTeamAlive === 'function' ? P.isTeamAlive(cup, newTeamId) : false;
+          if (isPendingCup) {
+            state.season.pendingSpecialMatch = null;
+            if (typeof P.advanceAiOnlyStage === 'function') {
+              P.advanceAiOnlyStage(cup, makePlayoffSimFn(state, cup.countryId || newCountry));
+              syncCupLegacyAliases(cup);
+              finalizeCupBracketMeta(state, cup);
+            }
+            NSB.core.addNews(state, '🏆', 'Nota da Taça: o teu novo clube não está em prova nesta eliminatória da Taça Nacional.');
+          }
+        }
+        return;
+      }
 
       if (!cup || cup.winnerId || !cup.stages) {
         if (isPendingCup) state.season.pendingSpecialMatch = null;
@@ -4101,14 +4158,14 @@
           Boolean(state.season._playoffsPendingAfterCup) ||
           Boolean(activeLeagueForSummary && activeLeagueForSummary.playoffs && !activeLeagueForSummary.playoffs.finished);
         var hasActiveSummer = summaryPhase === 'intl_summer' ||
-          Boolean(state.season.intl && state.season.intl.summer &&
-            state.season.intl.summer.playerCalledUp &&
-            !state.season.intl.summer.finished &&
-            state.season.intl.summer.phase !== 'finished');
+          Boolean(state.season.intl && state.season.intl.summerTournament &&
+            state.season.intl.summerTournament.playerCalledUp &&
+            !state.season.intl.summerTournament.finished &&
+            state.season.intl.summerTournament.phase !== 'finished');
         var hasActiveEurope = false;
         if (state.season.europe && state.season.europe.playerCompId) {
           var activeEuroComp = state.season.europe[state.season.europe.playerCompId];
-          if (activeEuroComp && !activeEuroComp.finished) {
+          if (activeEuroComp && activeEuroComp.phase !== 'finished') {
             if (NSB.systems && NSB.systems.europe && typeof NSB.systems.europe.getNextPlayerEuroMatch === 'function') {
               hasActiveEurope = Boolean(NSB.systems.europe.getNextPlayerEuroMatch(state));
             } else {
@@ -4699,6 +4756,7 @@
         state.player.wage = deal.wage;
         state.player.contract = {
           seasonsLeft: deal.seasons || 1,
+          totalSeasons: deal.seasons || 1,
           winBonus: typeof deal.winBonus === 'number' ? deal.winBonus : getDivisionWinBonus(targetDiv),
           pointBonus: deal.pointBonus || 0,
           fibaReleaseClause: deal.fibaReleaseClause || 'free'
@@ -4786,6 +4844,7 @@
       state.player.wage = deal.wage;
       state.player.contract = {
         seasonsLeft: deal.seasons || 1,
+        totalSeasons: deal.seasons || 1,
         winBonus: deal.winBonus || targetDivLegacy.winBonus,
         pointBonus: deal.pointBonus || 0,
         fibaReleaseClause: deal.fibaReleaseClause || 'free'
@@ -4891,6 +4950,7 @@
         state.player.wage = typeof deal.wage === 'number' ? deal.wage : (state.player.wage || 0);
         state.player.contract = {
           seasonsLeft: deal.seasons || 1,
+          totalSeasons: deal.seasons || 1,
           winBonus: typeof deal.winBonus === 'number' ? deal.winBonus : getDivisionWinBonus(targetWorldDiv),
           pointBonus: deal.pointBonus || 0,
           fibaReleaseClause: deal.fibaReleaseClause || 'free'
@@ -4955,6 +5015,7 @@
         state.player.wage = typeof deal.wage === 'number' ? deal.wage : (state.player.wage || 0);
         state.player.contract = {
           seasonsLeft: deal.seasons || 1,
+          totalSeasons: deal.seasons || 1,
           winBonus: typeof deal.winBonus === 'number' ? deal.winBonus : (targetDivW ? getDivisionWinBonus(targetDivW) : 0),
           pointBonus: deal.pointBonus || 0,
           fibaReleaseClause: deal.fibaReleaseClause || 'free'
@@ -4996,6 +5057,7 @@
       state.player.wage = deal.wage;
       state.player.contract = {
         seasonsLeft: deal.seasons || 1,
+        totalSeasons: deal.seasons || 1,
         winBonus: deal.winBonus || targetDiv.winBonus,
         pointBonus: deal.pointBonus || 0,
         fibaReleaseClause: deal.fibaReleaseClause || 'free'
@@ -5027,4 +5089,5 @@
     }
   };
   installEuropeOverlapGuard();
+  ensureEuroOverlapDilemmaHook();
 })(window.NSB);

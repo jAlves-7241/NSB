@@ -3483,6 +3483,7 @@
       var round = fixture && isFiniteNum(Number(fixture.round)) ? toInt(fixture.round, group.round) : group.round;
       if (round < 0) round = 0;
       if (round >= group.totalRounds) round = group.totalRounds - 1;
+      if (round < group.round) return null;
       var pairs = pairingsForGroup(group, round);
       var playerPair = null;
       for (var p = 0; p < pairs.length; p++) {

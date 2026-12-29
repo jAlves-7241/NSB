@@ -316,4 +316,8 @@
       return pool[Math.floor(Math.random() * pool.length)];
     }
   });
+
+  if (NSB.systems.league && typeof NSB.systems.league.ensureEuroOverlapDilemmaHook === 'function') {
+    NSB.systems.league.ensureEuroOverlapDilemmaHook();
+  }
 })(window.NSB);

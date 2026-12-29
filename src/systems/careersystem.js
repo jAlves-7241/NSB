@@ -231,6 +231,7 @@
       var idx = state.player.inventory.lifestyleOwned.indexOf(lifeId);
       if (idx === -1) return { ok: false, msg: 'Não tens este artigo.' };
       var item = NSB.data.LIFESTYLE.find(function (l) { return l.id === lifeId; });
+      if (!item) return { ok: false, msg: 'Artigo inválido.' };
       var refund = Math.round(item.price * 0.6);
       state.player.inventory.lifestyleOwned.splice(idx, 1);
       state.player.cash += refund;
