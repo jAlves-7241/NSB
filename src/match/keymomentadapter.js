@@ -33,7 +33,7 @@
       var energy = typeof context.energy === 'number' ? context.energy : 80;
       var oppRating = context.opponentRating || 58;
       var isShotType = (type === 'shoot3' || type === 'open_3' || type === 'shoot2' || type === 'open_layup' || type === 'freethrow');
-      var isMixedType = (type === 'read_react' || type === 'double_team_trap' || type === 'triple_threat' || type === 'pick_and_roll');
+      var isMixedType = (type === 'read_react');
       var sit = context.situation || null;
       var sitParams = (sit && sit.params) || {};
       var isDrivingType = (type === 'drive' || type === 'pick_and_roll' || type === 'triple_threat' || sitParams.useDrivingEngine === true);
@@ -273,6 +273,7 @@
         situationLabel: badgeLabel,
         shotClock: scCfg,
         markBallReleased: function () { ballReleased = true; },
+        markPassReleased: function () { if (scIsBuzzer) ballReleased = false; },
         getShotClockRemaining: function () { return scRemaining; },
         isShotClockExpired: function () { return scExpired; },
         triggerShake: triggerShake,

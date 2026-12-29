@@ -321,6 +321,9 @@
             var sp = (tm.role === 'slasher' ? 66 : 58) * (env.energyFactor || 1.0);
             tm.x = R.clamp(tm.x + (dx / d) * Math.min(d, sp * dt), 36, R.W - 36);
             tm.y = R.clamp(tm.y + (dy / d) * Math.min(d, sp * dt), R.HOOP_Y + 28, R.H - 36);
+          } else {
+            tm.vx = 0;
+            tm.vy = 0;
           }
         }
       }
@@ -589,10 +592,13 @@
       };
     }
 
-    canvas.addEventListener('pointerdown', function (e) {
+    var activePointerId = null;
+    function onPointerDown(e) {
       if (env.isFinished() || ball.flying || assistSeq || dunkSeq || loose.active()) return;
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
       var pt = R.getCanvasPos(canvas, e);
 
+      activePointerId = e.pointerId;
       drag.active = true;
       drag.sx = pt.x; drag.sy = pt.y;
       drag.cx = pt.x; drag.cy = pt.y;
@@ -602,8 +608,10 @@
       fbLastIntent = null;
       fbLastTargetTm = null;
       canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
-    });
-    canvas.addEventListener('pointermove', function (e) {
+    }
+    canvas.addEventListener('pointerdown', onPointerDown);
+    function onPointerMove(e) {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
       if (!drag.active || ball.flying || assistSeq || dunkSeq || loose.active() || env.isFinished()) return;
       var pt = R.getCanvasPos(canvas, e);
       drag.movedDist += Math.hypot(pt.x - drag.cx, pt.y - drag.cy);
@@ -617,6 +625,7 @@
           // Horizontal swipe -> instant Euro-Step in chosen direction!
           if (Math.abs(dx) > Math.abs(dy) * 1.15 && dy < 24) {
             if (Math.abs(dx) >= 24) {
+              activePointerId = null;
               triggerEuroStep(dx > 0 ? 1 : -1);
             }
           } else if (dy >= 14) {
@@ -625,8 +634,11 @@
           }
         }
       }
-    });
-    function releaseFinish() {
+    }
+    canvas.addEventListener('pointermove', onPointerMove);
+    function releaseFinish(e) {
+      if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
+      activePointerId = null;
       if (!drag.active || ball.flying || assistSeq || dunkSeq || loose.active() || env.isFinished()) return;
       var dx = drag.cx - drag.sx;
       var dy = drag.cy - drag.sy;
@@ -688,7 +700,11 @@
       if (chaser && R.dist(chaser.x, chaser.y, runner.x, runner.y) < 55) {
         chaser.jumpZ = 20;
       }
-      if (env.markBallReleased) env.markBallReleased();
+      if (ball.intent !== 'pass') {
+        if (env.markBallReleased) env.markBallReleased();
+      } else if (env.markPassReleased) {
+        env.markPassReleased();
+      }
       if (audio) audio.pass();
     }
     canvas.addEventListener('pointerup', releaseFinish);
@@ -1172,7 +1188,7 @@
               var catchR = 23 + (passSkill / 99) * 11 * env.energyFactor;
               if (!env.isFinished() && R.dist(ball.x, ball.y, passTarget.x, passTarget.y) <= catchR && ball.z < 68) {
                 ball.flying = false;
-                var isAlley = ball.styleId === 'lob' || ball.z >= 18;
+                var isAlley = Boolean(passTarget.alley && (ball.styleId === 'lob' || (!ball.hasBounced && ball.z >= 26)));
                 R.spawnBurst(env.particles, passTarget.x, R.projectY(passTarget.y, ball.z), isAlley ? '#F6AE2D' : '#2EAD4B', 16);
                 assistSeq = PH.createAssistSequence({
                   teammate: passTarget,
@@ -1286,9 +1302,9 @@
                   points: pts, made2: ball.shotIs3 ? 0 : 1, made3: ball.shotIs3 ? 1 : 0, assist: 0, steal: 0, rebound: 0, drive: runner.euroUsed || closeFinish ? 1 : 0,
                   ratingDelta: (qual === 'perfect' ? 0.9 : 0.68) + euroBonus + (ball.shotIs3 ? 0.12 : 0),
                   commentary: runner.euroOutcome === 'perfect'
-                    ? 'EURO-STEP DE CLASSE!! Leste a fixação tardia do defesa e finalizaste limpo! (+2 PTS)'
+                    ? 'EURO-STEP DE CLASSE!! Leste a fixação tardia do defesa e finalizaste limpo! (+' + pts + ' PTS)'
                     : (runner.euroUsed
-                      ? 'Conseguiste finalizar apesar da recuperação do defesa! (+2 PTS)'
+                      ? 'Conseguiste finalizar apesar da recuperação do defesa! (+' + pts + ' PTS)'
                       : (ball.shotIs3
                         ? 'PULL-UP DE 3 PONTOS EM TRANSIÇÃO!! Frieza letal! (+3 PTS)'
                         : (ball.banked
@@ -1591,6 +1607,10 @@
 
       destroy: function () {
         window.removeEventListener('keydown', onKeyDown);
+        canvas.removeEventListener('pointerdown', onPointerDown);
+        canvas.removeEventListener('pointermove', onPointerMove);
+        canvas.removeEventListener('pointerup', releaseFinish);
+        canvas.removeEventListener('pointercancel', releaseFinish);
         loose.destroy();
         if (dunkSeq && dunkSeq.destroy) dunkSeq.destroy();
       }

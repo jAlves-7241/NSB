@@ -671,9 +671,12 @@
     // ---------------------------------------------------------------------
     // Input
     // ---------------------------------------------------------------------
-    canvas.addEventListener('pointerdown', function (e) {
+    var activePointerId = null;
+    function onPointerDown(e) {
       if (env.isFinished() || ball.flying || assistSeq || dunkSeq || scramble) return;
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
       var pt = R.getCanvasPos(canvas, e);
+      activePointerId = e.pointerId;
       drag.active = true;
       drag.sx = pt.x; drag.sy = pt.y;
       drag.cx = pt.x; drag.cy = pt.y;
@@ -683,16 +686,21 @@
       lastTargetTm = null;
       aimedTeammate = null;
       canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
-    });
+    }
+    canvas.addEventListener('pointerdown', onPointerDown);
 
-    canvas.addEventListener('pointermove', function (e) {
+    function onPointerMove(e) {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
       if (!drag.active || ball.flying || assistSeq || dunkSeq || scramble || env.isFinished()) return;
       var pt = R.getCanvasPos(canvas, e);
       drag.movedDist += Math.hypot(pt.x - drag.cx, pt.y - drag.cy);
       drag.cx = pt.x; drag.cy = pt.y;
-    });
+    }
+    canvas.addEventListener('pointermove', onPointerMove);
 
-    function releaseAction() {
+    function releaseAction(e) {
+      if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
+      activePointerId = null;
       if (!drag.active || ball.flying || assistSeq || dunkSeq || scramble || env.isFinished()) return;
       var dx = drag.cx - drag.sx;
       var dy = drag.cy - drag.sy;
@@ -722,7 +730,8 @@
         return;
       }
 
-      env.markBallReleased && env.markBallReleased();
+      if (launch.intent !== 'pass') env.markBallReleased && env.markBallReleased();
+      else env.markPassReleased && env.markPassReleased();
       ball.flying = true;
       ball.intent = launch.intent;
       ball.shotIs3 = launch.intent === 'shoot' ? currentIs3PT() : false;
@@ -943,7 +952,7 @@
               var tm = teammates[tIdx];
               if (R.dist(ball.x, ball.y, tm.x, tm.y) <= catchR && ball.z < 68) {
                 ball.flying = false;
-                var isTrueAlley = tm.alley && (ball.styleId === 'lob' || ball.z >= 20);
+                var isTrueAlley = Boolean(tm.alley && (ball.styleId === 'lob' || (!ball.hasBounced && ball.z >= 26)));
                 R.spawnBurst(env.particles, tm.x, R.projectY(tm.y, ball.z), isTrueAlley ? '#F6AE2D' : '#2EAD4B', 14);
                 env.setStatus(isTrueAlley ? '🔥 NO AR PARA O ALLEY-OOP!!' : 'Colega recebeu! A finalizar...');
 
@@ -1081,8 +1090,8 @@
             : (isTriple ? '🎭 AMEAÇA TRIPLA' : '🧠 LÊ O ATAQUE'));
         var pillCol = '#F6AE2D';
         var curLaunch = null;
-        var mCancelling = drag.active && !ball.flying && !assistSeq && !scramble && PH.isCancelZone(drag.cx - drag.sx, drag.cy - drag.sy, drag.movedDist);
-        if (drag.active && !ball.flying && !assistSeq && !scramble) {
+        var mCancelling = drag.active && !ball.flying && !assistSeq && !dunkSeq && !scramble && PH.isCancelZone(drag.cx - drag.sx, drag.cy - drag.sy, drag.movedDist);
+        if (drag.active && !ball.flying && !assistSeq && !dunkSeq && !scramble) {
           if (mCancelling) {
             pillTxt = '✕ SOLTA P/ CANCELAR';
             pillCol = '#EF4444';
@@ -1208,6 +1217,10 @@
 
       destroy: function () {
         window.removeEventListener('keydown', onKeyDown);
+        canvas.removeEventListener('pointerdown', onPointerDown);
+        canvas.removeEventListener('pointermove', onPointerMove);
+        canvas.removeEventListener('pointerup', releaseAction);
+        canvas.removeEventListener('pointercancel', releaseAction);
         if (dunkSeq && dunkSeq.destroy) dunkSeq.destroy();
       }
     };

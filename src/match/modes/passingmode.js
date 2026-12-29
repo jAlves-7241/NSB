@@ -315,8 +315,10 @@
           }
           tm.x += tm.vx * dt;
           tm.y += tm.vy * dt;
-          if (tm.x < tm.minX || tm.x > tm.maxX) tm.vx = -tm.vx;
-          if (tm.y < tm.minY || tm.y > tm.maxY) tm.vy = -tm.vy;
+          if (tm.x < tm.minX) { tm.x = tm.minX; tm.vx = Math.abs(tm.vx); }
+          else if (tm.x > tm.maxX) { tm.x = tm.maxX; tm.vx = -Math.abs(tm.vx); }
+          if (tm.y < tm.minY) { tm.y = tm.minY; tm.vy = Math.abs(tm.vy); }
+          else if (tm.y > tm.maxY) { tm.y = tm.maxY; tm.vy = -Math.abs(tm.vy); }
         });
 
         if (pBall.flying && !env.isFinished()) {
@@ -376,7 +378,7 @@
               var tm = teammates[j];
               if (R.dist(pBall.x, pBall.y, tm.x, tm.y) <= catchR && pBall.z < 68) {
                 pBall.flying = false;
-                var isTrueAlley = tm.alley && (pBall.styleId === 'lob' || pBall.z >= 14);
+                var isTrueAlley = Boolean(tm.alley && (pBall.styleId === 'lob' || (!pBall.hasBounced && pBall.z >= 26)));
                 var isBounce = pBall.hasBounced;
                 R.spawnBurst(env.particles, tm.x, R.projectY(tm.y, pBall.z), isTrueAlley ? '#F6AE2D' : '#2EAD4B', 14);
                 env.setStatus(isTrueAlley ? '🔥 NO AR PARA O ALLEY-OOP!!' : 'Colega recebeu! A finalizar...');

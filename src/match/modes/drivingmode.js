@@ -79,7 +79,7 @@
         x: postSide < 0 ? 38 : R.W - 38,
         y: 104,
         vx: 0,
-        vy: -12,
+        vy: 0,
         alley: false,
         jumpZ: 0,
         jumpVel: 0
@@ -1060,8 +1060,10 @@
     }
     window.addEventListener('keydown', onKeyDown);
 
-    canvas.addEventListener('pointerdown', function (e) {
+    var activePointerId = null;
+    function onPointerDown(e) {
       if (env.isFinished() || state === 'ball_flight' || state === 'dunking' || state === 'charge_impact' || assistSeq || scramble) return;
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
       var pt = R.getCanvasPos(canvas, e);
 
       // In 'iso', tapping directly on the green open-lane chevron triggers the drive!
@@ -1077,6 +1079,7 @@
       }
 
       // Allow seamless slingshot pullback right during 'bump_recoil' so Bump -> Step-Back feels instant!
+      activePointerId = e.pointerId;
       drag.active = true;
       drag.sx = pt.x; drag.sy = pt.y;
       drag.cx = pt.x; drag.cy = pt.y;
@@ -1086,9 +1089,11 @@
       dLastIntent = null;
       dLastTargetTm = null;
       canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
-    });
+    }
+    canvas.addEventListener('pointerdown', onPointerDown);
 
-    canvas.addEventListener('pointermove', function (e) {
+    function onPointerMove(e) {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
       if (!drag.active || env.isFinished() || state === 'ball_flight' || state === 'dunking' || state === 'charge_impact' || assistSeq || scramble) return;
       var pt = R.getCanvasPos(canvas, e);
       drag.movedDist += Math.hypot(pt.x - drag.cx, pt.y - drag.cy);
@@ -1103,12 +1108,14 @@
           if (Math.abs(dx) > Math.abs(dy) * 1.15 && dy < 22) {
             if (Math.abs(dx) >= 24) {
               drag.active = false;
+              activePointerId = null;
               drag.mode = 'undecided';
               triggerCrossover(dx > 0 ? 1 : -1);
             }
           } else if (dy <= -22 && Math.abs(dy) > Math.abs(dx) * 1.15) {
             // Swipe Up -> Explosive First-Step Drive!
             drag.active = false;
+            activePointerId = null;
             drag.mode = 'undecided';
             triggerDrive();
           } else if (dy >= 14) {
@@ -1117,9 +1124,12 @@
           }
         }
       }
-    });
+    }
+    canvas.addEventListener('pointermove', onPointerMove);
 
-    function releaseGesture() {
+    function releaseGesture(e) {
+      if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
+      activePointerId = null;
       if (!drag.active || env.isFinished() || state === 'ball_flight' || state === 'dunking' || state === 'charge_impact' || assistSeq || scramble) return;
       var dx = drag.cx - drag.sx;
       var dy = drag.cy - drag.sy;
@@ -1157,7 +1167,8 @@
 
       var launch = computeShotLaunch(dx, dy);
       if (!launch) return;
-      env.markBallReleased && env.markBallReleased();
+      if (launch.intent !== 'pass') env.markBallReleased && env.markBallReleased();
+      else env.markPassReleased && env.markPassReleased();
 
       ball.flying = true;
       ball.intent = launch.intent || 'shoot';
@@ -1983,7 +1994,7 @@
                 var catchTm = catchTargets[ti2];
                 if (R.dist(ball.x, ball.y, catchTm.x, catchTm.y) <= catchR && ball.z < 68) {
                   ball.flying = false;
-                  var isTrueAlley = catchTm.alley && (ball.styleId === 'lob' || ball.z >= 20);
+                  var isTrueAlley = Boolean(catchTm.alley && (ball.styleId === 'lob' || (!ball.hasBounced && ball.z >= 26)));
                   R.spawnBurst(env.particles, catchTm.x, R.projectY(catchTm.y, ball.z), isTrueAlley ? '#F6AE2D' : '#2EAD4B', 16);
                   assistSeq = PH.createAssistSequence({
                     teammate: catchTm,
@@ -2171,6 +2182,7 @@
               ratingDelta: -0.38,
               commentary: ball.intent === 'pass' ? 'Passe demasiado longo pela linha lateral!' : 'Finalização demasiado longa pela linha final!'
             }, ball.intent === 'pass' ? 'PASSE FORA' : 'FORA!', '#DF2935');
+            return;
           }
         }
       },
@@ -2503,6 +2515,10 @@
 
       destroy: function () {
         window.removeEventListener('keydown', onKeyDown);
+        canvas.removeEventListener('pointerdown', onPointerDown);
+        canvas.removeEventListener('pointermove', onPointerMove);
+        canvas.removeEventListener('pointerup', releaseGesture);
+        canvas.removeEventListener('pointercancel', releaseGesture);
         if (dunkSeq && dunkSeq.destroy) dunkSeq.destroy();
       }
     };

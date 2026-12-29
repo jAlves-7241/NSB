@@ -467,23 +467,31 @@
       };
     }
 
-    canvas.addEventListener('pointerdown', function (e) {
+    var activePointerId = null;
+    function onPointerDown(e) {
       if (env.isFinished() || ball.flying || dunkSeq) return;
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
       var pt = R.getCanvasPos(canvas, e);
+      activePointerId = e.pointerId;
       drag.active = true;
       drag.startX = pt.x; drag.startY = pt.y;
       drag.curX = pt.x; drag.curY = pt.y;
       drag.startTime = performance.now();
       drag.movedDist = 0;
       canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
-    });
-    canvas.addEventListener('pointermove', function (e) {
+    }
+    canvas.addEventListener('pointerdown', onPointerDown);
+    function onPointerMove(e) {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
       if (!drag.active || ball.flying || dunkSeq || env.isFinished()) return;
       var pt = R.getCanvasPos(canvas, e);
       drag.movedDist += Math.hypot(pt.x - drag.curX, pt.y - drag.curY);
       drag.curX = pt.x; drag.curY = pt.y;
-    });
-    function releaseShot() {
+    }
+    canvas.addEventListener('pointermove', onPointerMove);
+    function releaseShot(e) {
+      if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
+      activePointerId = null;
       if (!drag.active || ball.flying || dunkSeq || env.isFinished()) return;
       var dur = performance.now() - drag.startTime;
       var moved = drag.movedDist;
@@ -778,6 +786,7 @@
                 var rimMissResult = buildShotResult(type, 'miss', ball.banked, false);
                 beginLooseBallOutcome(rimMissResult, 'NO ARO!', '#DF2935');
                 if (looseBall && scramble) looseBall.activate(scramble, ball, 'rim_miss');
+                break;
               }
             }
           }
@@ -798,6 +807,7 @@
               var missResult = buildShotResult(type, 'miss', ball.banked, false);
               beginLooseBallOutcome(missResult, ball.rimHits > 0 ? 'NO ARO!' : 'AO LADO!', '#DF2935');
               if (looseBall && scramble) looseBall.activate(scramble, ball, 'rim_miss');
+              break;
             }
           }
 
@@ -930,6 +940,10 @@
         if (type === 'open_layup') {
           window.removeEventListener('keydown', onKeyDown);
         }
+        canvas.removeEventListener('pointerdown', onPointerDown);
+        canvas.removeEventListener('pointermove', onPointerMove);
+        canvas.removeEventListener('pointerup', releaseShot);
+        canvas.removeEventListener('pointercancel', releaseShot);
         if (dunkSeq && dunkSeq.destroy) dunkSeq.destroy();
       }
     };

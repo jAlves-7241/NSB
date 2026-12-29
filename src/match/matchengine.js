@@ -343,7 +343,14 @@
         // Raise recovery cap so bench rest respects mid-game drinks
         this.energyRecoveryCap = Math.max(this.energyRecoveryCap || 0, this.energy);
         if (fatigueClear && fatigueClear > 0) {
-          this.fatigueLoad = clamp((this.fatigueLoad || 0) - fatigueClear, 0, 100);
+          var oldLoad = this.fatigueLoad || 0;
+          var newLoad = clamp(oldLoad - fatigueClear, 0, 100);
+          this.fatigueLoad = newLoad;
+          var oldMult = 1 + clamp(oldLoad / 145, 0, 0.48);
+          var newMult = 1 + clamp(newLoad / 145, 0, 0.48);
+          if (oldMult > 0 && typeof this.physFactor === 'number' && isFinite(this.physFactor)) {
+            this.physFactor = this.physFactor * (newMult / oldMult);
+          }
         }
         var actual = Math.round(this.energy - before);
         this.addLog('⚡ Bebeste energia no banco! (+' + actual + '% Energia' + (fatigueClear ? ', -' + fatigueClear + ' Carga' : '') + ')', 'good');
@@ -1100,8 +1107,14 @@
               this.simulateQueuedSlot(queue[ti]);
             }
             this.pendingPossessions = queue.slice(toIdx + 1);
+          } else if (this.clockSec > 0) {
+            // Borrow a single possession slot from the future budget so the drawn-up play still runs before 0:00
+            this.pendingPossessions = [];
+            this.possAccumulator -= 1;
+            this.nextPossessionIsMy = (toSide !== 'my');
           } else {
             this.pendingPossessions = [];
+            return { event: 'tick' };
           }
           this.paused = true;
           this.minutesSinceKeyMoment = 0;

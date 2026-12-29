@@ -40,6 +40,13 @@
     return Math.hypot(bx - ax, by - ay);
   }
 
+  function isBehindThreePointLine(x, y) {
+    if (y <= THREE_JOIN_Y) {
+      return Math.abs(x - HOOP_X) >= (HOOP_X - THREE_CORNER_X) - 2;
+    }
+    return dist(x, y, HOOP_X, HOOP_Y) >= THREE_R - 2;
+  }
+
   function projectY(y, z) {
     return y - (z || 0) * Z_SCALE;
   }
@@ -195,6 +202,7 @@
     PX_PER_METER: PX_PER_METER,
     clamp: clamp,
     dist: dist,
+    isBehindThreePointLine: isBehindThreePointLine,
     projectY: projectY,
     buildCourtTheme: buildCourtTheme,
 
@@ -723,8 +731,8 @@
 
       function handlePick(e) {
         var r = el.getBoundingClientRect();
-        var nx = clamp(((e.clientX - r.left) / r.width - 0.5) * 2.2, -1, 1);
-        var ny = clamp(((e.clientY - r.top) / r.height - 0.5) * 2.2, -1, 1);
+        var nx = clamp(((e.clientX - r.left) / Math.max(1, r.width) - 0.5) * 2.2, -1, 1);
+        var ny = clamp(((e.clientY - r.top) / Math.max(1, r.height) - 0.5) * 2.2, -1, 1);
         var mag = Math.hypot(nx, ny);
         if (mag > 1) { nx /= mag; ny /= mag; }
         updateVisual(nx, ny);

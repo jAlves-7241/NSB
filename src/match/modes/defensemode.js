@@ -758,7 +758,7 @@
                   success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
                   steal: 0, block: 0, rebound: 0, drive: 0,
                   oppPoints: ptsScored,
-                  committedFoul: committedFoulFlag,
+                  committedFoul: false,
                   ratingDelta: shotBall.quality === 'great' ? -0.18 : (committedFoulFlag ? -0.58 : -0.44),
                   commentary: shotBall.quality === 'great'
                     ? 'Defesa bem contestada, mas o atacante meteu um cesto difícil (+' + ptsScored + ' PTS)!'
@@ -1135,8 +1135,10 @@
         if (phase === 'fake_look' || phase === 'telegraph') {
           cutters.forEach(function (c) {
             c.x += c.vx * effDt; c.y += c.vy * effDt;
-            if (c.x < c.minX || c.x > c.maxX) { c.vx = -c.vx; defenseSqueak(audio); }
-            if (c.y < c.minY || c.y > c.maxY) { c.vy = -c.vy; defenseSqueak(audio); }
+            if (c.x < c.minX) { c.x = c.minX; c.vx = Math.abs(c.vx); defenseSqueak(audio); }
+            else if (c.x > c.maxX) { c.x = c.maxX; c.vx = -Math.abs(c.vx); defenseSqueak(audio); }
+            if (c.y < c.minY) { c.y = c.minY; c.vy = Math.abs(c.vy); defenseSqueak(audio); }
+            else if (c.y > c.maxY) { c.y = c.maxY; c.vy = -Math.abs(c.vy); defenseSqueak(audio); }
           });
           phaseTimer -= effDt;
           if (phase === 'fake_look' && phaseTimer <= 0) {

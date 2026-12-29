@@ -334,14 +334,17 @@
   function classifyCatch(tm, ball) {
     var R = NSB.match.renderer;
     var dHoop = R.dist(tm.x, tm.y, R.HOOP_X, R.HOOP_Y);
-    var isHighLob = (ball.peakZ || ball.z || 0) >= 32 || (ball.z || 0) >= 20;
+    var isHighLob = ball.styleId === 'lob' || (!ball.hasBounced && ((ball.peakZ || 0) >= 32 || (ball.z || 0) >= 26));
     if (tm.alley && isHighLob && dHoop < 125) {
       return { kind: 'alley_oop', points: 2 };
     }
-    if (dHoop >= 140) {
+    var isThree = (typeof R.isBehindThreePointLine === 'function')
+      ? R.isBehindThreePointLine(tm.x, tm.y)
+      : (dHoop >= 140);
+    if (isThree) {
       return { kind: 'catch_and_shoot', points: 3 };
     }
-    if (dHoop >= 108) {
+    if (dHoop >= 112) {
       return { kind: 'catch_and_shoot', points: 2 };
     }
     return { kind: 'layup', points: 2 };
@@ -443,7 +446,7 @@
     var stepDt = 0.048;
 
     for (var k = 1; k <= steps; k++) {
-      svx += (-spinX * 44) * stepDt;
+      svx += (-spinX * 42) * stepDt;
       sx += svx * stepDt;
       sy += svy * stepDt;
       svz -= R.GRAVITY * gMult * stepDt;
@@ -453,14 +456,14 @@
         sz = 0;
         if (isBounce && !bounced) {
           bounced = true;
-          svz = Math.abs(svz) * 0.72 + 52;
+          svz = Math.abs(svz) * 0.85 + 65;
           ctx.strokeStyle = 'rgba(56, 189, 248, 0.88)';
           ctx.lineWidth = 1.8;
           ctx.beginPath();
           ctx.ellipse(sx, sy, 7.5, 4.2, 0, 0, Math.PI * 2);
           ctx.stroke();
         } else {
-          svz = Math.abs(svz) * 0.45;
+          svz = 0;
         }
       }
 
@@ -764,8 +767,11 @@
     var R = NSB.match.renderer;
     var tm = opts.teammate;
     var dHoop = R.dist(tm.x, tm.y, R.HOOP_X, R.HOOP_Y);
-    var kind = opts.isAlleyOop ? 'alley_oop' : (dHoop < 115 ? 'layup' : 'catch_and_shoot');
-    var pts = (!opts.isAlleyOop && dHoop >= 140) ? 3 : 2;
+    var kind = opts.isAlleyOop ? 'alley_oop' : (dHoop < 112 ? 'layup' : 'catch_and_shoot');
+    var isThree = !opts.isAlleyOop && ((typeof R.isBehindThreePointLine === 'function')
+      ? R.isBehindThreePointLine(tm.x, tm.y)
+      : (dHoop >= 140));
+    var pts = isThree ? 3 : 2;
     var localShocks = [];
 
     var seq = createFinishSequence({
