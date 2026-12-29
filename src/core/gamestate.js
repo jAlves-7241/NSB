@@ -313,9 +313,10 @@
         starterTeam = (division.teams && division.teams[0]) || { id: '', name: 'Equipa', rating: 50 };
       }
 
+      var basePreset = config.schedulePreset || (config.scheduleRules && config.scheduleRules.preset) || 'compact';
       scheduleRules = normalizeScheduleRules(
         config.scheduleRules,
-        NSB.core.getDefaultScheduleRules(config.schedulePreset || 'compact')
+        NSB.core.getDefaultScheduleRules(basePreset)
       );
     } else {
       division = NSB.data.getDivision(3);
@@ -333,7 +334,7 @@
         countryId: countryId,
         nationality: nationality,
         age: 18,
-        number: Number(config.number) || 10,
+        number: (config.number !== undefined && config.number !== null && config.number !== '' && isFinite(Number(config.number))) ? Number(config.number) : 10,
         position: pos.id,
         avatar: {
           skin: config.skin || '#E8B892',
@@ -961,7 +962,7 @@
     var p = state.player;
     var eff = NSB.core.getEffectiveSkills(state);
     var pos = NSB.data.POSITIONS.find(function (x) { return x.id === p.position; }) || NSB.data.POSITIONS[0];
-    var teamChem = (p.relations && p.relations.team) || 50;
+    var teamChem = (p.relations && typeof p.relations.team === 'number' && isFinite(p.relations.team)) ? p.relations.team : 50;
     var isPG = p.position === 'PG';
     var passEdge = Math.max(0, eff.passing - ((eff.shooting2 + eff.shooting3) / 2));
     var pgBoost = (isPG ? 1.35 : 1.0) + (passEdge > 4 ? Math.min(0.45, passEdge * 0.025) : 0);
@@ -1184,8 +1185,8 @@
     }
     var playerOvr = NSB.core.getPlayerOvr(state);
     var ovrGap = playerOvr - teamRating;
-    var coach = (p.relations && p.relations.coach) || 44;
-    var fans = (p.relations && p.relations.fans) || 22;
+    var coach = (p.relations && typeof p.relations.coach === 'number' && isFinite(p.relations.coach)) ? p.relations.coach : 44;
+    var fans = (p.relations && typeof p.relations.fans === 'number' && isFinite(p.relations.fans)) ? p.relations.fans : 22;
     var formInfo = NSB.core.getRecentForm(state);
     var recentCount = (p.recentForm && p.recentForm.length) || 0;
 

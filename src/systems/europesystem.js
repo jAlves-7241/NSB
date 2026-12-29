@@ -2537,6 +2537,21 @@
       var playerCompId = europe ? europe.playerCompId : null;
       if (!playerCompId && euroMatch.competition === 'euroleague') playerCompId = 'euroleague';
       if (playerCompId !== 'euroleague') return res;
+      // Skip if this FIBA window already triggered an overlap dilemma
+      var intlCheck = state.season && state.season.intl ? state.season.intl : null;
+      if (intlCheck && Array.isArray(intlCheck.windows)) {
+        for (var wc = 0; wc < intlCheck.windows.length; wc++) {
+          var wCheck = intlCheck.windows[wc];
+          if (!wCheck || !wCheck.overlapOffered || !Array.isArray(wCheck.matches)) continue;
+          for (var mc = 0; mc < wCheck.matches.length; mc++) {
+            var mtc = wCheck.matches[mc];
+            if (!mtc) continue;
+            var hit = (fibaMatch.matchId && String(mtc.id) === String(fibaMatch.matchId)) ||
+              (toInt(mtc.day, -1) === Math.floor(dFiba) && String(mtc.opponentId) === String(fibaMatch.opponentId));
+            if (hit) return res;
+          }
+        }
+      }
       var sn = getSeasonNumber(state);
       var pTeam = state.player && state.player.teamId !== null && typeof state.player.teamId !== 'undefined' ? String(state.player.teamId) : '';
       var seed = 'overlap:' + sn + ':' + Math.floor(dEuro) + ':' + Math.floor(dFiba) + ':' + pTeam + ':' + strOr(euroMatch.opponentId, '') + ':' + strOr(fibaMatch.opponentId, '');
@@ -2898,7 +2913,16 @@
     var summary = { recorded: false, competition: compId, phaseBefore: beforePhase, phaseAfter: beforePhase, championId: null, playerWonTitle: false };
 
     if (compId === 'euroleague') {
-      summary = recordEuroLeaguePlayerResult(state, comp, fixture, homeScore, awayScore, simFn);
+      var rEL = recordEuroLeaguePlayerResult(state, comp, fixture, homeScore, awayScore, simFn);
+      summary = {
+        recorded: !!(rEL && rEL.recorded),
+        competition: compId,
+        phaseBefore: beforePhase,
+        phaseAfter: (rEL && rEL.phase) || comp.phase,
+        phase: (rEL && rEL.phase) || comp.phase,
+        championId: (rEL && rEL.championId) || comp.championId || null,
+        playerWonTitle: !!(rEL && rEL.playerWonTitle)
+      };
     } else if (compId === 'eurocup') {
       if (comp.phase === 'group') {
         var recEC = recordGroupPhasePlayerResult(state, 'eurocup', comp, fixture, homeScore, awayScore, simFn, comp.groups, 'group');
@@ -3321,7 +3345,7 @@
     }
   }
 
-  function startSummerTournament(state) {
+  function startSummerTournament(state, simFn) {
     ensureState(state);
     if (!state.season.intl) initSeasonFiba(state);
     var intl = state.season.intl;
@@ -3363,7 +3387,7 @@
     };
     intl.summerTournament = t;
     if (!calledUp) {
-      simulateSummerRest(state, t, null);
+      simulateSummerRest(state, t, typeof simFn === 'function' ? simFn : null);
       t.phase = 'finished';
     }
     return t;

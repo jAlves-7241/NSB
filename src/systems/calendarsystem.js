@@ -649,7 +649,7 @@
 
       // Ensure at least a tight midweek slot exists (1 or 2 days after prev game)
       // If the gap was < 4 days, push subsequent league rounds minimally so dates never collide!
-      var targetOffset = competition === 'intl' ? 2 : 2;
+      var targetOffset = 2;
       var minAfter = 2; // 1 rest day between special match and next league game
       var desiredGap = targetOffset + minAfter;
       var currentGap = nextDay - prevDay;
@@ -658,6 +658,12 @@
         var shift = desiredGap - currentGap;
         for (var i = nextRoundIdx; i < cal.roundDays.length; i++) {
           cal.roundDays[i] += shift;
+        }
+        var activeLg = state.season && state.season.leagues ? state.season.leagues[String(state.player && state.player.divisionId)] : null;
+        if (activeLg && Array.isArray(activeLg.roundDays)) {
+          for (var j = nextRoundIdx; j < activeLg.roundDays.length; j++) {
+            activeLg.roundDays[j] += shift;
+          }
         }
         nextDay = cal.roundDays[nextRoundIdx];
       }

@@ -283,9 +283,10 @@
     var fibaOpp = getTeamForState(state, fibaMatch.opponentId);
     var euroCompName = euroMatch.compName || euroMatch.competition || 'Europeu';
     var canReschedule = Boolean(overlap && overlap.canReschedule);
+    var playerCountryFlag = (typeof getCountryEmoji === 'function') ? getCountryEmoji(getStateCountryId(state)) : '🏳️';
     var choices = [
       {
-        label: '🇵🇹 Jogar pela Seleção (Play for Country)',
+        label: playerCountryFlag + ' Jogar pela Seleção (Play for Country)',
         effects: { fans: 6, coach: -2, energy: -4 },
         resultText: 'Escolheste representar a Seleção Nacional contra ' + ((fibaOpp && fibaOpp.name) || 'o adversário') + '!'
       },
@@ -850,23 +851,37 @@
   // -------------------------------------------------------------------------
   // Stage 2.2 fast calibrated background sampler (24 foreign divisions only)
   // -------------------------------------------------------------------------
-  function sampleNormal() {
-    var u1 = Math.random();
-    var u2 = Math.random();
+  function makeSeededRng(seedStr) {
+    var a = hashString(String(seedStr || 'nsb')) >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function sampleNormal(rng) {
+    var rand = rng || Math.random;
+    var u1 = rand();
+    var u2 = rand();
     if (u1 < 1e-12) u1 = 1e-12;
     if (u2 < 1e-12) u2 = 1e-12;
     return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
   }
 
-  function simulateBackgroundAiMatch(homeTeam, awayTeam) {
+  function simulateBackgroundAiMatch(homeTeam, awayTeam, seed) {
+    var rng = seed ? makeSeededRng(seed) : null;
+    var rand = rng || Math.random;
     var hR = (homeTeam && homeTeam.rating) || 65;
     var aR = (awayTeam && awayTeam.rating) || 65;
     var diff = hR - aR;
     var homeMean = 79.5 + (hR - 65) * 0.14 + diff * 0.48 + 1.25;
     var awayMean = 79.5 + (aR - 65) * 0.14 - diff * 0.48 - 1.25;
     var std = 10.3;
-    var homeScore = Math.round(homeMean + std * sampleNormal());
-    var awayScore = Math.round(awayMean + std * sampleNormal());
+    var homeScore = Math.round(homeMean + std * sampleNormal(rng));
+    var awayScore = Math.round(awayMean + std * sampleNormal(rng));
     homeScore = Math.max(48, Math.min(128, homeScore));
     awayScore = Math.max(48, Math.min(128, awayScore));
     var wentToOvertime = false;
@@ -874,8 +889,8 @@
       wentToOvertime = true;
       var guard = 0;
       while (homeScore === awayScore && guard < 20) {
-        homeScore += 7 + Math.floor(Math.random() * 8);
-        awayScore += 7 + Math.floor(Math.random() * 8);
+        homeScore += 7 + Math.floor(rand() * 8);
+        awayScore += 7 + Math.floor(rand() * 8);
         guard += 1;
       }
       if (homeScore === awayScore) homeScore += 1;
@@ -1189,7 +1204,7 @@
     return state;
   }
 
-  function materializeLeagueFixtures(league) {
+  function materializeLeagueFixtures(league, state) {
     if (!league) return league;
     if (Array.isArray(league.fixtures) && league.fixtures.length) {
       league.compact = false;
@@ -1208,9 +1223,10 @@
       var roundMatches = fixtures[r] || [];
       for (var i = 0; i < roundMatches.length; i++) {
         var match = roundMatches[i];
-        var hTeam = getTeamForState(null, match.homeId);
-        var aTeam = getTeamForState(null, match.awayId);
-        var sim = simulateBackgroundAiMatch(hTeam, aTeam);
+        var hTeam = getTeamForState(state || null, match.homeId);
+        var aTeam = getTeamForState(state || null, match.awayId);
+        var matchSeed = (league.seed !== undefined && league.seed !== null ? String(league.seed) : String(league.divisionId || 'lg')) + ':' + r + ':' + match.homeId + ':' + match.awayId;
+        var sim = simulateBackgroundAiMatch(hTeam, aTeam, matchSeed);
         match.homeScore = sim.homeScore;
         match.awayScore = sim.awayScore;
         match.played = true;
@@ -1364,6 +1380,9 @@
     if (!state) return null;
     if (!state.player) state.player = {};
     if (!state.season) state.season = {};
+    delete state.season._movementsAppliedSeason;
+    delete state.season._movementsApplied;
+    delete state.season.movementsSeason;
     if (typeof state.season.number !== 'number' || !isFinite(state.season.number)) state.season.number = 1;
     if (!state.version || state.version < 3) state.version = 3;
 
@@ -1473,7 +1492,7 @@
         if (!existing || !Array.isArray(existing.fixtures) || !existing.fixtures.length) {
           if (existing && Array.isArray(existing.clubIds) && existing.clubIds.length) {
             fillWorldLeagueMeta(state, div, existing, clubs, rules, true);
-            materializeLeagueFixtures(existing);
+            materializeLeagueFixtures(existing, state);
           } else {
             existing = createWorldLeagueState(div, clubs, seasonNumber, rules, true, state.player.teamId);
           }
@@ -1579,7 +1598,8 @@
         if (m.played && hasLiveFixtures) continue;
         var hTeam = getTeamCached(state, m.homeId, teamCache);
         var aTeam = getTeamCached(state, m.awayId, teamCache);
-        var sim = isDomestic ? simulateAiMatch(hTeam, aTeam) : simulateBackgroundAiMatch(hTeam, aTeam);
+        var matchSeed = (league.seed !== undefined && league.seed !== null ? String(league.seed) : String(league.divisionId || 'lg')) + ':' + league.round + ':' + m.homeId + ':' + m.awayId;
+        var sim = isDomestic ? simulateAiMatch(hTeam, aTeam) : simulateBackgroundAiMatch(hTeam, aTeam, !hasLiveFixtures ? matchSeed : null);
         m.homeScore = sim.homeScore;
         m.awayScore = sim.awayScore;
         m.played = true;
@@ -1619,7 +1639,7 @@
     var activeLeague = ensureWorldLeagues(state);
     if (!activeLeague) return [];
     if (!Array.isArray(activeLeague.fixtures)) {
-      materializeLeagueFixtures(activeLeague);
+      materializeLeagueFixtures(activeLeague, state);
     }
     var roundMatches = activeLeague.fixtures[activeLeague.round] || [];
     var standingsMap = buildStandingsMap(activeLeague.standings || []);
@@ -1795,10 +1815,15 @@
       if (typeof deal.seasons === 'number' || typeof deal.winBonus === 'number' ||
           typeof deal.pointBonus === 'number' || deal.contract) {
         var existingContract = state.player.contract || {};
+        var nextSeasonsLeft = typeof deal.seasons === 'number' ? deal.seasons : (existingContract.seasonsLeft || 1);
         state.player.contract = {
-          seasonsLeft: typeof deal.seasons === 'number' ? deal.seasons : (existingContract.seasonsLeft || 1),
+          seasonsLeft: nextSeasonsLeft,
+          totalSeasons: typeof deal.totalSeasons === 'number'
+            ? deal.totalSeasons
+            : (typeof existingContract.totalSeasons === 'number' ? existingContract.totalSeasons : nextSeasonsLeft),
           winBonus: typeof deal.winBonus === 'number' ? deal.winBonus : (existingContract.winBonus || getDivisionWinBonus(targetDiv)),
-          pointBonus: typeof deal.pointBonus === 'number' ? deal.pointBonus : (existingContract.pointBonus || 0)
+          pointBonus: typeof deal.pointBonus === 'number' ? deal.pointBonus : (existingContract.pointBonus || 0),
+          fibaReleaseClause: deal.fibaReleaseClause || existingContract.fibaReleaseClause || 'free'
         };
       }
     }
@@ -1846,6 +1871,12 @@
       } catch (e) { /* ignore */ }
     }
     return null;
+  }
+
+  function getCountryEmoji(countryId) {
+    var c = getCountryData(countryId);
+    if (c && c.flag) return c.flag;
+    return '🏳️';
   }
 
   function getStateCountryId(state) {
@@ -2284,8 +2315,9 @@
         }
       }
     }
-    if (!seeds.length) seeds = getWorldDivisionClubIds(state, tier1Id);
-    if (!seeds.length) seeds = sortWorldIdsByRating(state, seeds);
+    if (!seeds.length) {
+      seeds = sortWorldIdsByRating(state, getWorldDivisionClubIds(state, tier1Id));
+    }
     if (seeds.length) {
       NSB.systems.playoffs.updateCupTier1Seeds(cup, seeds.slice(0, 8));
       syncCupLegacyAliases(cup);
@@ -2409,9 +2441,10 @@
       var opps = NSB.data.INTERNATIONAL_OPPONENTS;
       var oppNat = opps[Math.floor(Math.random() * opps.length)];
       var isHomeNat = Math.random() > 0.45;
+      var ntFlagW = getCountryEmoji(getStateCountryId(state));
       state.season.pendingSpecialMatch = {
         competition: 'intl',
-        label: '🇵🇹 Seleção Nacional · Jogo Internacional',
+        label: ntFlagW + ' Seleção Nacional · Jogo Internacional',
         homeId: isHomeNat ? NSB.data.NATIONAL_TEAM.id : oppNat.id,
         awayId: isHomeNat ? oppNat.id : NSB.data.NATIONAL_TEAM.id,
         isHome: isHomeNat,
@@ -2421,7 +2454,7 @@
         NSB.systems.calendar.scheduleSpecialMatchDay(state, 'intl');
       }
       if (NSB.core && typeof NSB.core.addNews === 'function') {
-        NSB.core.addNews(state, '🇵🇹', 'CONVOCATÓRIA! Foste chamado à Seleção Nacional para defrontar ' + oppNat.name + '!');
+        NSB.core.addNews(state, ntFlagW, 'CONVOCATÓRIA! Foste chamado à Seleção Nacional para defrontar ' + oppNat.name + '!');
       }
     }
   }
@@ -2550,7 +2583,7 @@
         } else if (Array.isArray(league.fixtures) && league.fixtures.length) {
           advanceLeagueByAi(league, league.totalRounds);
         } else {
-          materializeLeagueFixtures(league);
+          materializeLeagueFixtures(league, state);
           if (Array.isArray(league.fixtures) && league.fixtures.length) advanceLeagueByAi(league, league.totalRounds);
         }
       }
@@ -3061,14 +3094,22 @@
       if (Object.prototype.hasOwnProperty.call(byCountry, k)) setHiddenProp(movements, k, byCountry[k]);
     }
     state.season.movements = movements;
+    state.season.movementsSeason = state.season.number;
     return movements;
   }
 
-  function applyWorldPromotionRelegation(state) {
+  function applyWorldPromotionRelegation(state, explicitSeason) {
     if (!state || !state.season) return null;
+    var prevMovSeason = (typeof explicitSeason === 'number' && isFinite(explicitSeason))
+      ? explicitSeason
+      : ((typeof state.season.movementsSeason === 'number' && isFinite(state.season.movementsSeason))
+        ? state.season.movementsSeason
+        : state.season.number);
+    var alreadyAppliedForSeason = (typeof state.season._movementsAppliedSeason === 'number' &&
+      state.season._movementsAppliedSeason === prevMovSeason);
     var movements = computeWorldSeasonMovements(state);
     if (!movements) return null;
-    if (movements._applied) return movements;
+    if (movements._applied || alreadyAppliedForSeason) return movements;
     ensureClubDivisionMap(state);
     if (!state.world.clubDivisionMap || typeof state.world.clubDivisionMap !== 'object') {
       state.world.clubDivisionMap = {};
@@ -3128,9 +3169,11 @@
     for (var mi = 0; mi < mapKeys.length; mi++) allIds[mapKeys[mi]] = true;
     var ratingKeys = Object.keys(ratings);
     for (var ri = 0; ri < ratingKeys.length; ri++) allIds[ratingKeys[ri]] = true;
-    var seasonForDrift = (typeof movements.season === 'number' && isFinite(movements.season))
-      ? movements.season
-      : state.season.number;
+    var seasonForDrift = (typeof explicitSeason === 'number' && isFinite(explicitSeason))
+      ? explicitSeason
+      : ((typeof movements.season === 'number' && isFinite(movements.season))
+        ? movements.season
+        : prevMovSeason);
     var idsToDrift = Object.keys(allIds);
     for (var di = 0; di < idsToDrift.length; di++) {
       var clubId = idsToDrift[di];
@@ -3187,6 +3230,7 @@
     hist.championsBySeason.push(entry);
     if (hist.lastSeasonSummary) delete hist.lastSeasonSummary;
     setHiddenProp(movements, '_applied', true);
+    state.season._movementsAppliedSeason = seasonForDrift;
     return movements;
   }
 
@@ -3532,24 +3576,32 @@
         var roundNum = state.season.round + 1;
         var isLateSeason = roundNum >= totalRounds - 3;
         var ratingDiff = myTeam.rating - oppTeam.rating;
+        var totalTeams = (state.season.standings && state.season.standings.length) || 8;
+        var curDivForImp = getDivisionForState(state, state.player.divisionId);
+        var relegSpotsImp = curDivForImp ? getRelegSpots(curDivForImp) : 2;
+        var dangerRank = Math.max(4, totalTeams - Math.max(relegSpotsImp, 2));
+        var weakRank = Math.max(4, Math.ceil(totalTeams * 0.7));
+        var midLowRank = Math.max(4, Math.ceil(totalTeams * 0.55));
+        var topSpot = totalTeams >= 12 ? 3 : 2;
 
-        if ((myRank <= 2 && oppRank <= 2 && roundNum >= 6) || (isLateSeason && Math.abs(myRank - oppRank) <= 1 && (myRank <= 3 || myRank >= 6))) {
+        if ((myRank <= topSpot && oppRank <= topSpot && roundNum >= Math.min(6, Math.ceil(totalRounds * 0.4))) ||
+            (isLateSeason && Math.abs(myRank - oppRank) <= 1 && (myRank <= 3 || myRank >= dangerRank))) {
           level = 5;
-          label = myRank <= 2 ? 'DUELO PELO TÍTULO' : 'FINAL PELA MANUTENÇÃO';
-          reason = myRank <= 2
+          label = myRank <= 3 ? 'DUELO PELO TÍTULO' : 'FINAL PELA MANUTENÇÃO';
+          reason = myRank <= 3
             ? 'Confronto direto no topo (' + myRank + '.º vs ' + oppRank + '.º)!'
             : 'Jogo dramático na luta pela tabela (' + myRank + '.º vs ' + oppRank + '.º)!';
-        } else if ((myRank <= 3 && oppRank <= 3) || (isLateSeason && (myRank <= 3 || myRank >= 6)) || oppTeam.rating >= myTeam.rating + 4) {
+        } else if ((myRank <= 3 && oppRank <= 3) || (isLateSeason && (myRank <= 3 || myRank >= dangerRank)) || oppTeam.rating >= myTeam.rating + 4) {
           level = 4;
           label = 'JOGO GRANDE';
           reason = oppTeam.rating >= myTeam.rating + 4
             ? 'Teste exigente frente a um adversário mais forte (OVR ' + oppTeam.rating + ').'
             : 'Confronto importante na tabela (' + myRank + '.º vs ' + oppRank + '.º).';
-        } else if ((ratingDiff >= 4 && oppRank >= 6) || (myRank <= 2 && oppRank >= 7 && !isLateSeason)) {
+        } else if ((ratingDiff >= 4 && oppRank >= weakRank) || (myRank <= 2 && oppRank >= weakRank && !isLateSeason)) {
           level = 1;
           label = 'JOGO ACESSÍVEL';
           reason = 'Favoritismo claro frente ao ' + oppRank + '.º classificado — ideal para gerir esforço ou rodar o banco.';
-        } else if (ratingDiff >= 2 && oppRank >= 5 && !isLateSeason) {
+        } else if (ratingDiff >= 2 && oppRank >= midLowRank && !isLateSeason) {
           level = 2;
           label = 'BAIXA PRESSÃO';
           reason = 'Jogo controlado no calendário — oportunidade para poupar pernas.';
@@ -3771,9 +3823,10 @@
         var opps = NSB.data.INTERNATIONAL_OPPONENTS;
         var oppNat = opps[Math.floor(Math.random() * opps.length)];
         var isHomeNat = Math.random() > 0.45;
+        var ntFlagL = getCountryEmoji(getStateCountryId(state));
         state.season.pendingSpecialMatch = {
           competition: 'intl',
-          label: '🇵🇹 Seleção Nacional · Jogo Internacional',
+          label: ntFlagL + ' Seleção Nacional · Jogo Internacional',
           homeId: isHomeNat ? NSB.data.NATIONAL_TEAM.id : oppNat.id,
           awayId: isHomeNat ? oppNat.id : NSB.data.NATIONAL_TEAM.id,
           isHome: isHomeNat,
@@ -3782,7 +3835,7 @@
         if (NSB.systems.calendar) {
           NSB.systems.calendar.scheduleSpecialMatchDay(state, 'intl');
         }
-        NSB.core.addNews(state, '🇵🇹', 'CONVOCATÓRIA! Foste chamado à Seleção Nacional para defrontar ' + oppNat.name + '!');
+        NSB.core.addNews(state, ntFlagL, 'CONVOCATÓRIA! Foste chamado à Seleção Nacional para defrontar ' + oppNat.name + '!');
       }
     },
 
@@ -4421,6 +4474,10 @@
             var udCountry = divCountry(ud).toLowerCase();
             if (ownCountryNorm && udCountry && udCountry !== ownCountryNorm) continue;
             if (ownCountryNorm && !udCountry) continue;
+            if (isTransferRequest) {
+              var udLg = this.getLeagueState(state, ud.id);
+              if (udLg && (udLg.finished || (udLg.totalRounds > 0 && udLg.round >= udLg.totalRounds))) continue;
+            }
             upperDivs.push(ud);
           }
           if (!upperDivs.length) {
@@ -4492,6 +4549,10 @@
             if (!d || d.playable === false || d.disabled) return;
             var cid = divCountry(d) || (d.countryId ? String(d.countryId) : '');
             if (!cid || cid.toLowerCase() === ownCountryLower) return;
+            if (isTransferRequest) {
+              var abLg = state.season && state.season.leagues ? state.season.leagues[String(d.id)] : null;
+              if (abLg && (abLg.finished || (abLg.totalRounds > 0 && abLg.round >= abLg.totalRounds))) return;
+            }
             var dTier = getDivisionTier(d);
             var tierScore = (dTier === 1 || dTier === 2) ? 0 : 1;
             var countryScore = isPriorityCountry(cid) ? 0 : 1;
@@ -4558,6 +4619,10 @@
             }
             if (!eDiv) eDiv = findDivisionForTeam(tid);
             if (!eDiv) return;
+            if (isTransferRequest) {
+              var euLg = state.season && state.season.leagues ? state.season.leagues[String(eDiv.id)] : null;
+              if (euLg && (euLg.finished || (euLg.totalRounds > 0 && euLg.round >= euLg.totalRounds))) return;
+            }
             var eClubs = getDivisionClubs(state, eDiv) || [];
             var eClub = null;
             for (var ec = 0; ec < eClubs.length; ec++) {
@@ -4596,22 +4661,15 @@
       }
 
       if (!isTransferRequest) {
-        // Stay / Renew at current club. World v3 fixes the club's NEW division after promotion/relegation.
-        var stayDivId;
-        if (world && playerMovement) {
-          if (promoted) stayDivId = getAdjacentDivisionId(div, -1) || state.player.divisionId;
-          else if (relegated) stayDivId = getAdjacentDivisionId(div, 1) || state.player.divisionId;
-          else stayDivId = state.player.divisionId;
-        } else {
-          stayDivId = promoted ? (getAdjacentDivisionId(div, -1) || state.player.divisionId) : state.player.divisionId;
-        }
+        // Stay / Renew at current club.
+        var stayDivId = promoted ? (getAdjacentDivisionId(div, -1) || state.player.divisionId) : state.player.divisionId;
         var stayDiv = getDivisionForState(state, stayDivId) || div;
         var stayWageBase = getDivisionBaseWage(stayDiv);
         var stayWinBonus = getDivisionWinBonus(stayDiv);
         offers.push({
           type: 'stay',
           teamId: state.player.teamId,
-          divisionId: (world && playerMovement) ? stayDivId : state.player.divisionId,
+          divisionId: state.player.divisionId,
           wage: Math.round((stayWageBase + stars * 13 + (rank <= 2 ? 15 : 0)) * agentMult),
           winBonus: stayWinBonus,
           pointBonus: Math.max(1, Math.floor(stars)),
@@ -4682,37 +4740,6 @@
               pointBonus: Math.max(2, Math.floor(stars * 1.5)),
               seasons: 3,
               note: 'Oferta de Gigante da Superliga!'
-            });
-          }
-        }
-      }
-
-      // World v3: cross-border European club offer for Tier 1 stars >= 2.8
-      if (world && tier === 1 && stars >= 2.8) {
-        var allWorldDivs = getAllWorldDivisions();
-        var ownCountry = String(deriveCountryId(div));
-        var euroDivs = allWorldDivs.filter(function (d) {
-          return d && getDivisionTier(d) === 1 && String(deriveCountryId(d)) !== ownCountry;
-        });
-        if (euroDivs.length) {
-          var euroDiv = euroDivs[Math.floor(Math.random() * euroDivs.length)];
-          var euroClubs = getDivisionClubs(state, euroDiv).filter(function (t) {
-            return String(t.id) !== String(state.player.teamId);
-          });
-          if (euroClubs.length) {
-            var euroClub = euroClubs[Math.floor(Math.random() * euroClubs.length)];
-            var euroBaseWage = getDivisionBaseWage(euroDiv);
-            var euroWinBonus = getDivisionWinBonus(euroDiv);
-            offers.push({
-              type: 'transfer-euro',
-              teamId: euroClub.id,
-              divisionId: euroDiv.id,
-              countryId: euroDiv.countryId,
-              wage: Math.round((euroBaseWage + stars * 20 + 22) * agentMult),
-              winBonus: euroWinBonus + 12,
-              pointBonus: Math.max(2, Math.floor(stars * 1.3)),
-              seasons: 3,
-              note: 'Proposta europeia de topo (' + euroDiv.name + ')!'
             });
           }
         }
@@ -4791,11 +4818,11 @@
             }
             state.season.leagues[targetKey] = targetLeague;
           }
-          materializeLeagueFixtures(targetLeague);
+          materializeLeagueFixtures(targetLeague, state);
           targetLeague.compact = false;
           targetLeague.finished = targetLeague.round >= targetLeague.totalRounds;
         } else if (targetLeague && !Array.isArray(targetLeague.fixtures)) {
-          materializeLeagueFixtures(targetLeague);
+          materializeLeagueFixtures(targetLeague, state);
           targetLeague.compact = false;
         }
 
@@ -4804,7 +4831,7 @@
           targetLeague.countryId = deriveCountryId(targetDiv) || targetLeague.countryId;
           targetLeague.tier = typeof targetDiv.tier === 'number' ? targetDiv.tier : getDivisionTier(targetDiv);
           targetLeague.compact = false;
-          if (!Array.isArray(targetLeague.fixtures)) materializeLeagueFixtures(targetLeague);
+          if (!Array.isArray(targetLeague.fixtures)) materializeLeagueFixtures(targetLeague, state);
           state.season.leagues[targetKey] = targetLeague;
         }
 
@@ -4916,6 +4943,7 @@
         });
       }
 
+      var oldSeasonNumber = state.season.number;
       state.season.number += 1;
       state.player.age += 1;
 
@@ -4992,7 +5020,7 @@
       }
 
       if (isWorldSave(state)) {
-        applyWorldPromotionRelegation(state);
+        applyWorldPromotionRelegation(state, oldSeasonNumber);
         var nextDivisionId = null;
         if (state.world && state.world.clubDivisionMap &&
             Object.prototype.hasOwnProperty.call(state.world.clubDivisionMap, deal.teamId)) {
