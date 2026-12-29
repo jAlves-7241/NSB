@@ -1297,8 +1297,8 @@
         },
         {
           key: 'bd2-gdom-bdsm-cross',
-          emoji: 'X',
-          title: 'Spread and Spanked',
+          emoji: '⛓️',
+          title: 'Preso na Cruz e Castigado!',
           text: 'Após te prender as mãos e os braços, {name} fez o que quis de ti e castigou-te até ao limite. Entre chibatas e chicotes, aquilo por que as tuas costas passaram vai lembrar-te sempre desta noite e de como lhe pertences',
           effects: { personal: 28, energy: -15 },
           intimacyGain: 20,
@@ -1330,7 +1330,7 @@
         secretLabel: 'Prendido ao banco de massagens por {name}',
         secretSeverity: 4,
         pressChance: 0.05,
-        newsText: '🤔 Por que razão {player} pediu ao clube um banco de massagens "para casa"? O materialista não fez perguntas. A conta é outra.'
+        newsText: '🤔 Por que razão {player} pediu ao clube um banco de massagens "para casa"? O roupeiro não fez perguntas. A conta é outra.'
         },
         {
         key: 'bd2-gdom-face-sitting-double',

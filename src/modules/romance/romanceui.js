@@ -316,7 +316,7 @@
         '<div style="font-family:var(--font-display);font-weight:900;font-size:13px;text-transform:uppercase;margin-bottom:5px;">🎯 Aposta Picante Para o Próximo Jogo (Grátis!)</div>' +
         (girl.activeBet
           ? '<div style="font-size:11.5px;font-weight:700;background:#FFF4EE;border:1.5px solid var(--orange);padding:7px 9px;margin-bottom:10px;">' + esc(girl.activeBet.desc) + '</div>'
-          : '<p style="font-size:11.5px;color:var(--text-muted);margin:0 0 6px;">Se jogares bem (Nota ≥ 7.0/7.2) cobras o prémio em casa; se falhares, há <strong>sessão de castigo</strong> após o jogo!</p>' +
+          : '<p style="font-size:11.5px;color:var(--text-muted);margin:0 0 6px;">Se jogares bem (atingindo a meta de Nota pedida) cobras o prémio em casa; se falhares, há <strong>sessão de castigo</strong> após o jogo!</p>' +
             '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;margin-bottom:10px;">' +
               '<button class="btn btn-secondary btn-sm" data-bet-role="player_dom">👑 Aposta Dom</button>' +
               '<button class="btn btn-secondary btn-sm" data-bet-role="girl_dom">👠 Ordem Dela</button>' +
@@ -373,7 +373,7 @@
           '<div style="font-family:var(--font-display);font-weight:900;font-size:12.5px;text-transform:uppercase;margin-bottom:4px;">⚡ Efeitos Ativos para o Próximo Jogo</div>' +
           '<div style="display:flex;gap:5px;flex-wrap:wrap;">' +
             rm.tempModifiers.map(function (m) {
-              return '<span class="pill ' + (m.kind === 'buff' ? 'pill-green' : 'pill-red') + '">' + m.emoji + ' ' + m.label + ' (' + m.effectText + ')</span>';
+              return '<span class="pill ' + (m.kind === 'buff' ? 'pill-green' : 'pill-red') + '">' + esc(m.emoji) + ' ' + esc(m.label) + ' (' + esc(m.effectText) + ')</span>';
             }).join('') +
           '</div>' +
         '</div>';
@@ -561,8 +561,8 @@
               '</div>' +
             '</div>' +
             '<div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:9px;">' +
-              '<button class="btn btn-cyan btn-sm' + (disabledDate ? ' btn-unaffordable' : '') + '" data-rom-approach="' + cand.id + '" data-rom-intent="date">💘 Namorar (-€25)</button>' +
-              '<button class="btn btn-primary btn-sm' + (disabledOns ? ' btn-unaffordable' : '') + '" data-rom-approach="' + cand.id + '" data-rom-intent="ons">🔥 One Night Stand (-€35)</button>' +
+              '<button class="btn btn-cyan btn-sm' + (disabledDate ? ' btn-unaffordable' : '') + '" data-rom-approach="' + esc(cand.id) + '" data-rom-intent="date">💘 Namorar (-€25)</button>' +
+              '<button class="btn btn-primary btn-sm' + (disabledOns ? ' btn-unaffordable' : '') + '" data-rom-approach="' + esc(cand.id) + '" data-rom-intent="ons">🔥 One Night Stand (-€35)</button>' +
             '</div>' +
           '</div>';
       });

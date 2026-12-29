@@ -582,7 +582,13 @@
     };
 
     rm.exes.unshift(exRecord);
-    if (rm.exes.length > 12) rm.exes = rm.exes.slice(0, 12);
+    if (rm.exes.length > 12) {
+      var removedExIds = rm.exes.slice(12).map(function (e) { return e.id; });
+      rm.exes = rm.exes.slice(0, 12);
+      if (Array.isArray(rm.pendingDrama) && removedExIds.length) {
+        rm.pendingDrama = rm.pendingDrama.filter(function (d) { return removedExIds.indexOf(d.exId) === -1; });
+      }
+    }
     rm.stats.heartbreaks += 1;
     rm.currentGirl = null;
     if (state.player && state.player.partner) {
@@ -646,7 +652,9 @@
     rm.actedThisRound = true;
 
     if (intent === 'ons') {
-      return executeOneNightStand(state, girl);
+      var onsOutcome = executeOneNightStand(state, girl);
+      rm.matchPool = rm.matchPool.filter(function (g) { return g.id !== girl.id; });
+      return onsOutcome;
     }
 
     // Trying to start a relationship: VIP / Chaos girls check your star power/lifestyle a bit!
@@ -676,7 +684,7 @@
     p.energy = NSB.core.clamp(p.energy - 6, 5, 100);
     rm.stats.dates += 1;
     var res = startDating(state, girl, 'O encontro correu às mil maravilhas!');
-    res.deltas.unshift({ label: '-€' + costCash, good: false });
+    res.deltas.unshift({ label: '-€' + costCash, good: false }, { label: '-6⚡', good: false });
     return res;
   }
 
@@ -929,7 +937,7 @@
           hitPress: false
         };
       }
-      if (girl.isMatureActress) {
+      if (girl && girl.isMatureActress) {
         return {
           emoji: '🌹',
           title: 'Intimidade Sem Câmaras!',
@@ -964,7 +972,7 @@
           newsText: '🔥 ' + name + ' deu nas vistas na fila VIP a olhar fixamente para ' + p.name + ' o jogo inteiro!'
         };
       }
-      if (girl.isMatureActress) {
+      if (girl && girl.isMatureActress) {
         return {
           emoji: '📺',
           title: 'Câmaras em Pânico na Bancada!',
@@ -1192,6 +1200,7 @@
     if (p.cash < exp.costCash) return { ok: false, msg: 'Saldo insuficiente: precisas de €' + exp.costCash + ' (tens €' + p.cash + ').' };
     if (exp.costEnergy > 0 && p.energy < exp.costEnergy + 5) return { ok: false, msg: 'Energia baixa: precisas de pelo menos ' + (exp.costEnergy + 5) + '%⚡ (tens ' + Math.round(p.energy) + '%⚡).' };
 
+    var expBeforeEnergy = p.energy;
     p.cash -= exp.costCash;
     if (exp.costEnergy > 0) p.energy = NSB.core.clamp(p.energy - exp.costEnergy, 5, 100);
     rm.actedThisRound = true;
@@ -1201,8 +1210,14 @@
     var outcome = resolveBedroomExperimentOutcome(state, girl, exp, girl.spectrum);
     var deltas = NSB.systems.event.applyGenericEffects(state, outcome.effects || {});
     if (exp.costCash > 0) deltas.unshift({ label: '-€' + exp.costCash, good: false });
-    if (exp.costEnergy > 0 && !(outcome.effects && outcome.effects.energy)) {
-      deltas.push({ label: '-' + exp.costEnergy + '⚡', good: false });
+    if (exp.costEnergy > 0) {
+      if (outcome.effects && outcome.effects.energy) {
+        deltas = deltas.filter(function (d) { return !/^[+-]?\d+⚡$/.test(d.label); });
+      }
+      var expEnergyDiff = Math.round(p.energy - expBeforeEnergy);
+      if (expEnergyDiff !== 0) {
+        deltas.push({ label: (expEnergyDiff > 0 ? '+' : '') + expEnergyDiff + '⚡', good: expEnergyDiff > 0 });
+      }
     }
 
     if (outcome.intimacyGain) {
@@ -1420,11 +1435,12 @@
         emoji: '😳',
         title: 'Calma, Ainda Está a Ganhar Confiança!',
         text: girl.name + ' (Good-Girl) corou até à raiz do cabelo quando falaste em algemas e jogos de poder: "Gosto da ideia, mas ainda preciso de mais intimidade contigo primeiro..." (+Intimidade!)',
-        deltas: [{ label: '-€15', good: false }, { label: '+' + intTiny + ' Intimidade 🔥', good: true }],
+        deltas: [{ label: '-€15', good: false }, { label: '-5⚡', good: false }, { label: '+' + intTiny + ' Intimidade 🔥', good: true }],
         pressStatus: 'private'
       };
     }
 
+    var bdsmBeforeEnergy = p.energy;
     p.cash -= costCash;
     p.energy = NSB.core.clamp(p.energy - costEnergy, 5, 100);
     rm.actedThisRound = true;
@@ -1454,8 +1470,12 @@
 
     var deltas = NSB.systems.event.applyGenericEffects(state, outcome.effects || {});
     deltas.unshift({ label: '-€' + costCash, good: false });
-    if (!(outcome.effects && outcome.effects.energy)) {
-      deltas.push({ label: '-' + costEnergy + '⚡', good: false });
+    if (outcome.effects && outcome.effects.energy) {
+      deltas = deltas.filter(function (d) { return !/^[+-]?\d+⚡$/.test(d.label); });
+    }
+    var bdsmEnergyDiff = Math.round(p.energy - bdsmBeforeEnergy);
+    if (bdsmEnergyDiff !== 0) {
+      deltas.push({ label: (bdsmEnergyDiff > 0 ? '+' : '') + bdsmEnergyDiff + '⚡', good: bdsmEnergyDiff > 0 });
     }
     if (intGain > 0) deltas.push({ label: '+' + intGain + ' Intimidade 🔥', good: true });
     if (leveledUp) {
@@ -1809,12 +1829,19 @@
   function findDueDrama(state) {
     var rm = ensureState(state);
     var gRound = getGlobalRound(state);
+    var pruned = [];
+    var found = null;
     for (var i = 0; i < rm.pendingDrama.length; i++) {
-      if (rm.pendingDrama[i].triggerRound <= gRound) {
-        return rm.pendingDrama[i];
+      var d = rm.pendingDrama[i];
+      var exExists = d && rm.exes.some(function (e) { return e.id === d.exId; });
+      if (!exExists) continue;
+      pruned.push(d);
+      if (!found && d.triggerRound <= gRound) {
+        found = d;
       }
     }
-    return null;
+    rm.pendingDrama = pruned;
+    return found;
   }
 
   function buildDramaDilemma(state, drama) {
@@ -1973,6 +2000,10 @@
         title: 'Atriz Matura nos Bastidores!',
         text: 'À saída do pavilhão, ' + mature.name + ' (' + mature.profession + ') pára junto a ti e pisca-te o olho. ' +
           mature.physicalDesc + ' Ela pergunta: "Belo jogo, craque... vamos beber um copo ou tens hora de recolher?"',
+        dateCost: 45,
+        onsCost: 35,
+        passEnergy: 8,
+        passCoach: 0,
         choices: [
           { id: 'date', label: '💘 Convidá-la para jantar e tentar namorar (-€45)' },
           { id: 'ons', label: '🔥 Ir direto para o hotel (One Night Stand, -€35)' },
@@ -1998,6 +2029,10 @@
         title: 'Olhar Trocado: ' + girl.name,
         text: 'Depois do jogo, metes conversa com ' + girl.name + ' (' + girl.profession + ') ' + place + '. ' +
           girl.physicalDesc + ' A química está no ar!',
+        dateCost: 25,
+        onsCost: 30,
+        passEnergy: 6,
+        passCoach: 0,
         choices: [
           { id: 'date', label: '❤️ Pedir o número e começar a sair (-€25)' },
           { id: 'ons', label: '⚡ Propor uma aventura de uma noite (-€30)' },
@@ -2017,6 +2052,10 @@
       title: 'DM Picante de ' + dmGirl.name + '!',
       text: 'Recebeste uma mensagem privada cheia de foguinhos 🔥 de ' + dmGirl.name + ' (' + dmGirl.profession + '). ' +
         dmGirl.physicalDesc + ' "Vi o teu jogo hoje... queres celebrar comigo esta noite?"',
+      dateCost: 30,
+      onsCost: 35,
+      passEnergy: 7,
+      passCoach: 4,
       choices: [
         { id: 'date', label: '💘 Combinar um encontro a sério (-€30)' },
         { id: 'ons', label: '😈 Aceitar o convite para esta noite (One Night Stand, -€35)' },
@@ -2279,7 +2318,17 @@
         }
         if (isPunishment && betGirl) {
           betGirl.bdsmSessions = (betGirl.bdsmSessions || 0) + 1;
-          if (betGirl.bdsmTier < 2) betGirl.bdsmTier = Math.min(2, betGirl.bdsmTier + 1);
+          if (!betGirl.safeword) {
+            betGirl.safeword = D.SAFEWORDS[Math.floor(Math.random() * D.SAFEWORDS.length)];
+          }
+          if (!betGirl.bdsmRole || betGirl.bdsmRole === 'vanilla') {
+            betGirl.bdsmRole = betRole || 'switch';
+          }
+          if (betGirl.bdsmTier < 2) {
+            betGirl.bdsmTier = Math.min(2, betGirl.bdsmTier + 1);
+            var tierInfo = D.BDSM_TIERS[betGirl.bdsmTier];
+            if (tierInfo) deltas.push({ label: '🖤 Evoluiu: ' + tierInfo.name + '!', good: true });
+          }
         }
         if (tpl && tpl.modifierId) {
           var appliedBetMod = applyMatchModifier(state, tpl.modifierId);
@@ -2457,18 +2506,26 @@
     if (ev.kind === 'meet_girl' && ev.girlSnapshot) {
       var girl = ev.girlSnapshot;
       if (choice.id === 'pass') {
-        p.energy = NSB.core.clamp(p.energy + 7, 5, 100);
-        p.relations.coach = NSB.core.clamp(p.relations.coach + 5, 0, 100);
+        var passE = (typeof ev.passEnergy === 'number') ? ev.passEnergy : 7;
+        var passC = (typeof ev.passCoach === 'number') ? ev.passCoach : 5;
+        var passDeltas = [];
+        p.energy = NSB.core.clamp(p.energy + passE, 5, 100);
+        if (passE > 0) passDeltas.push({ label: '+' + passE + '⚡', good: true });
+        if (passC > 0) {
+          p.relations.coach = NSB.core.clamp(p.relations.coach + passC, 0, 100);
+          passDeltas.push({ label: '+' + passC + ' Treinador', good: true });
+        }
         return {
           title: 'Disciplina de Ferro!',
           emoji: '😇',
           text: 'Despediste-te de ' + girl.name + ' com um sorriso educado e foste dormir 9 horas seguidas. O mister ficaria orgulhoso!',
-          deltas: [{ label: '+7⚡', good: true }, { label: '+5 Treinador', good: true }],
+          deltas: passDeltas,
           newsText: '😴 ' + p.name + ' recusou distrações fora de campo para descansar antes do próximo jogo.'
         };
       }
       if (choice.id === 'ons') {
-        var onsCost = Math.min(p.cash, 35);
+        var onsFee = (typeof ev.onsCost === 'number') ? ev.onsCost : 35;
+        var onsCost = Math.min(p.cash, onsFee);
         p.cash -= onsCost;
         var onsRes = executeOneNightStand(state, girl);
         onsRes.deltas.unshift({ label: '-€' + onsCost, good: false });
@@ -2476,7 +2533,8 @@
         return onsRes;
       }
       // Start dating!
-      var dCost = Math.min(p.cash, 30);
+      var dateFee = (typeof ev.dateCost === 'number') ? ev.dateCost : 30;
+      var dCost = Math.min(p.cash, dateFee);
       p.cash -= dCost;
       var startRes = startDating(state, girl, 'A conversa fluiu como magia!');
       startRes.deltas.unshift({ label: '-€' + dCost, good: false });
@@ -2626,6 +2684,7 @@
       }
       var cCost = Math.min(p.cash, 25);
       p.cash -= cCost;
+      p.relations.personal = NSB.core.clamp(p.relations.personal + 8, 0, 100);
       var blindGirl = generateGirl({ mode: 'balanced' }, state);
       rm.stats.dates += 1;
       return {
@@ -2674,7 +2733,7 @@
         };
       }
       p.energy = NSB.core.clamp(p.energy - 5, 5, 100);
-      if (girl.isMatureActress) {
+      if (girl && girl.isMatureActress) {
         p.relations.personal = NSB.core.clamp(p.relations.personal + 14, 0, 100);
         p.relations.fans = NSB.core.clamp(p.relations.fans + 8, 0, 100);
         return {
@@ -2755,7 +2814,8 @@
             { label: '+22 Adeptos', good: true },
             { label: '+20 Pessoal', good: true },
             { label: '-14 Treinador', good: false },
-            { label: '-10⚡', good: false }
+            { label: '-10⚡', good: false },
+            { label: '📹 Segredo!', good: false }
           ],
           newsText: '🎬 BOMBA! ' + p.name + ' desfilou no tapete vermelho de gala +18 ao lado de ' + gName + ' e incendiou as redes!'
         };
@@ -2813,7 +2873,7 @@
             title: 'Apanhados no Room Service!',
             emoji: '🥂',
             text: 'Noite de loucos com ' + gName + ' e ' + fName + '! Só que o empregado do pequeno-almoço tirou uma foto indiscreta no corredor e vendeu o rumor aos jornais!',
-            deltas: [{ label: '-€' + costT, good: false }, { label: '+16 Pessoal', good: true }, { label: '+14 Adeptos', good: true }, { label: '-10 Treinador', good: false }],
+            deltas: [{ label: '-€' + costT, good: false }, { label: '-14⚡', good: false }, { label: '+16 Pessoal', good: true }, { label: '+14 Adeptos', good: true }, { label: '-10 Treinador', good: false }, { label: '📹 Segredo!', good: false }],
             newsText: '🥂 ESCÂNDALO VIP: ' + p.name + ', ' + gName + ' e ' + fName + ' protagonizam noite agitada em hotel de 5 estrelas!'
           };
         }
@@ -3069,7 +3129,7 @@
           title: 'Turbo Durante o Discurso do Mister!!',
           emoji: '📳',
           text: 'Carregaste no máximo justo quando o treinador dizia "Precisamos de concentração máxima!" — ' + gName + ' deixou cair o garfo, soltou um suspiro alto e puxou-te para fora do salão!',
-          deltas: [{ label: '+22 Pessoal', good: true }, { label: '+14 Intimidade 🔥', good: true }, { label: '-6 Treinador', good: false }],
+          deltas: [{ label: '+22 Pessoal', good: true }, { label: '+14 Intimidade 🔥', good: true }, { label: '-6 Treinador', good: false }, { label: '📹 Segredo!', good: false }],
           newsText: '🍷 Mistério no jantar de gala: ' + p.name + ' e ' + gName + ' desapareceram subitamente a meio do discurso do treinador!'
         };
       }
