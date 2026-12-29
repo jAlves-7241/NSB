@@ -95,10 +95,13 @@
     },
 
     completeDrill: function (state, skillKey, quality, starsEarned) {
+      var meta = SKILL_META.find(function (m) { return m.key === skillKey; });
+      if (!meta) return { ok: false, msg: 'Habilidade inválida.' };
+
       var p = state.player;
       var energyCost = this.getTrainingEnergyCost(state);
       if (p.energy < energyCost + 5) {
-        return { ok: false, msg: 'Energia insuficiente (' + energyCost + '% necessário)! Recupera energia primeiro.' };
+        return { ok: false, msg: 'Energia insuficiente (' + (energyCost + 5) + '% necessário)! Recupera energia primeiro.' };
       }
 
       p.energy = NSB.core.clamp(p.energy - energyCost, 5, 100);
@@ -115,8 +118,6 @@
       var levels = this.addSkillXp(state, skillKey, xpGain);
       p.relations.coach = NSB.core.clamp(p.relations.coach + (quality === 'perfect' ? 3 : 1), 0, 100);
 
-      var meta = SKILL_META.find(function (m) { return m.key === skillKey; });
-      if (!meta) return { ok: false, msg: 'Habilidade inválida.' };
       var starTxt = typeof starsEarned === 'number' ? ' (' + starsEarned + '/3★)' : '';
       return {
         ok: true,

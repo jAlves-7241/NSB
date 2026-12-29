@@ -109,6 +109,15 @@
       var item = NSB.data.CONSUMABLES.find(function (c) { return c.id === itemId; });
       if (!item) return { ok: false, msg: 'Item inválido.' };
 
+      var curEnergy = Math.round(state.player.energy || 0);
+      var curLoad = Math.round(state.player.fatigueLoad || 0);
+      var needsEnergy = curEnergy < 100;
+      var needsLoad = Boolean(item.fatigueClear && curLoad > 0);
+      var needsFresh = Boolean(item.grantsFreshBoost && !state.player.freshBoost);
+      if (!needsEnergy && !needsLoad && !needsFresh) {
+        return { ok: false, msg: 'Energia já está no máximo!' };
+      }
+
       var inv = state.player.inventory.consumables;
       var count = inv[itemId] || 0;
 
@@ -336,7 +345,8 @@
       if (isIntlComp && won) winBonus += 120;
       if (comp === 'euroleague' && won) {
         var euroFinalWin = Boolean(result.fixture && (result.fixture.isFinal ||
-          result.fixture.stageKey === 'final' || result.fixture.stageName === 'Final'));
+          result.fixture.stageKey === 'final' ||
+          String(result.fixture.stageName || '').toLowerCase() === 'final'));
         winBonus += (euroFinalWin ? 350 : 180);
       }
       if ((comp === 'eurocup' || comp === 'fiba_bcl') && won) winBonus += 110;

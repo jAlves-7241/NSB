@@ -31,30 +31,42 @@
       if (diffCash !== 0) deltas.push({ label: (diffCash > 0 ? '+€' : '-€') + Math.abs(diffCash), good: diffCash > 0 });
     }
     if (eff.energy) {
+      var prevEnergy = p.energy;
       p.energy = NSB.core.clamp(p.energy + eff.energy, 5, 100);
-      deltas.push({ label: (eff.energy > 0 ? '+' : '') + eff.energy + '⚡', good: eff.energy > 0 });
+      var diffEnergy = Math.round(p.energy - prevEnergy);
+      if (diffEnergy !== 0) deltas.push({ label: (diffEnergy > 0 ? '+' : '') + diffEnergy + '⚡', good: diffEnergy > 0 });
     }
     if (eff.coach) {
+      var prevCoach = p.relations.coach;
       p.relations.coach = NSB.core.clamp(p.relations.coach + eff.coach, 0, 100);
-      deltas.push({ label: (eff.coach > 0 ? '+' : '') + eff.coach + ' Treinador', good: eff.coach > 0 });
+      var diffCoach = Math.round(p.relations.coach - prevCoach);
+      if (diffCoach !== 0) deltas.push({ label: (diffCoach > 0 ? '+' : '') + diffCoach + ' Treinador', good: diffCoach > 0 });
     }
     if (eff.team) {
+      var prevTeam = p.relations.team;
       p.relations.team = NSB.core.clamp(p.relations.team + eff.team, 0, 100);
-      deltas.push({ label: (eff.team > 0 ? '+' : '') + eff.team + ' Equipa', good: eff.team > 0 });
+      var diffTeam = Math.round(p.relations.team - prevTeam);
+      if (diffTeam !== 0) deltas.push({ label: (diffTeam > 0 ? '+' : '') + diffTeam + ' Equipa', good: diffTeam > 0 });
     }
     if (eff.fans) {
+      var prevFans = p.relations.fans;
       p.relations.fans = NSB.core.clamp(p.relations.fans + eff.fans, 0, 100);
-      deltas.push({ label: (eff.fans > 0 ? '+' : '') + eff.fans + ' Adeptos', good: eff.fans > 0 });
+      var diffFans = Math.round(p.relations.fans - prevFans);
+      if (diffFans !== 0) deltas.push({ label: (diffFans > 0 ? '+' : '') + diffFans + ' Adeptos', good: diffFans > 0 });
     }
     if (eff.personal) {
+      var prevPersonal = p.relations.personal;
       p.relations.personal = NSB.core.clamp(p.relations.personal + eff.personal, 0, 100);
-      deltas.push({ label: (eff.personal > 0 ? '+' : '') + eff.personal + ' Pessoal', good: eff.personal > 0 });
+      var diffPersonal = Math.round(p.relations.personal - prevPersonal);
+      if (diffPersonal !== 0) deltas.push({ label: (diffPersonal > 0 ? '+' : '') + diffPersonal + ' Pessoal', good: diffPersonal > 0 });
     }
     if (eff.skillBoost && eff.skillBoost.key && eff.skillBoost.amount) {
       var sk = eff.skillBoost.key;
       if (typeof p.skills[sk] === 'number') {
+        var prevSkill = p.skills[sk];
         p.skills[sk] = NSB.core.clamp(p.skills[sk] + eff.skillBoost.amount, 1, 99);
-        deltas.push({ label: '+' + eff.skillBoost.amount + ' ' + sk.toUpperCase(), good: true });
+        var diffSkill = Math.round(p.skills[sk] - prevSkill);
+        if (diffSkill !== 0) deltas.push({ label: (diffSkill > 0 ? '+' : '') + diffSkill + ' ' + sk.toUpperCase(), good: diffSkill > 0 });
       }
     }
     return deltas;
@@ -212,6 +224,7 @@
         var prov = findProvider(state.pendingEvent.providerId);
         // If module was disabled after event was queued, drop gracefully
         if (prov && typeof prov.isEnabled === 'function' && !prov.isEnabled(state)) {
+          state.pendingEvent = null;
           return null;
         }
         if (prov && typeof prov.hydrateEvent === 'function') {

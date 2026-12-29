@@ -700,6 +700,8 @@
       var observed = clamp(momentsWon / momentsTotal, 0, 1);
       var w = Math.min(1, momentsTotal / A.kmBlendMoments);
       kmEff = observed * w + kmPrior * (1 - w);
+    } else if (typeof playerCtx.kmEff === 'number' && isFinite(playerCtx.kmEff)) {
+      kmEff = clamp(playerCtx.kmEff, A.kmMin, A.kmMax);
     } else {
       kmEff = kmPrior;
     }

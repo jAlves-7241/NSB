@@ -53,7 +53,10 @@
     var comp = fixture.competition;
     if (comp === 'playoffs' || comp === 'supercup') return true;
     if (fixture.isElimination === true || fixture.isFinal === true) return true;
-    if (comp === 'cup' && typeof fixture.stageIndex === 'number' && fixture.stageIndex >= 2) return true;
+    if (comp === 'cup') {
+      var isWorld = Boolean(NSB.core && typeof NSB.core.isWorldSave === 'function' && NSB.core.isWorldSave(state));
+      if (!isWorld || (typeof fixture.stageIndex === 'number' && fixture.stageIndex >= 2)) return true;
+    }
     if (isSummerFiba(comp) && (fixture.isElimination || fixture.isFinal)) return true;
     return false;
   }
@@ -871,6 +874,14 @@
     }
     stats.minutes = playedMinutes;
     stats.plusMinus = Math.round(plusMinus);
+    // Estimate conservative drives when attributePossession doesn't emit delta.drives
+    if (!didNotPlay && stats.drives === 0 && playedMinutes > 0) {
+      var dribbleSkill = (effSkills && typeof effSkills.dribbling === 'number') ? effSkills.dribbling : 40;
+      var drivePosId = (state && state.player && state.player.position) || 'PG';
+      var driveRate = (drivePosId === 'PG' || drivePosId === 'SG') ? 0.34 : (drivePosId === 'SF' ? 0.28 : 0.14);
+      var estDrives = Math.round((stats.made2 * 0.55 + stats.assists * 0.20 + playedMinutes * 0.04) * (0.7 + driveRate) * (0.85 + dribbleSkill / 250));
+      stats.drives = Math.max(playedMinutes >= 12 ? 1 : 0, Math.min(8, estDrives));
+    }
     reconcileStats(stats, myScore);
 
     var won = myScore > oppScore;
@@ -910,9 +921,7 @@
       role: role,
       importance: importance,
       endEnergy: energyOutcome.endEnergy,
-      endFatigueLoad: energyOutcome.endFatigueLoad,
       matchEnergyDelta: energyOutcome.matchEnergyDelta,
-      matchLoadDelta: energyOutcome.matchLoadDelta,
       rating: rating,
       efficiency: efficiency,
       doubleDouble: ddCount >= 2,
@@ -935,7 +944,7 @@
         containers.push(outcome[nestedKeys[n]]);
       }
     }
-    var primaryKeys = ['cashEarned', 'netCash', 'cashDelta', 'matchCash', 'netIncome', 'earned', 'net'];
+    var primaryKeys = ['cashEarned', 'netCash', 'cashDelta', 'matchCash', 'netIncome', 'earned', 'net', 'total'];
     var secondaryKeys = ['grossCash', 'totalCash', 'cash'];
     var c, keys, i, value;
     for (c = 0; c < containers.length; c++) {
@@ -1080,7 +1089,10 @@
         stopReason = 'season_finished';
         break;
       }
-      if (state && state.pendingEvent) {
+      var pendingDilemma = (NSB.systems.event && typeof NSB.systems.event.getPendingDilemma === 'function')
+        ? NSB.systems.event.getPendingDilemma(state)
+        : (state && state.pendingEvent);
+      if (pendingDilemma) {
         stopReason = 'pending_event';
         break;
       }
