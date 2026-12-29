@@ -653,7 +653,7 @@
     var mode = (rules && rules.playoffMode) || 'compact';
     if (mode === 'bo1') return 1;
     var raw;
-    if (mode === 'real') {
+    if (mode === 'real' || mode === 'full') {
       raw = fmt[roundKey + 'BestOf'];
       var rv = Number(raw);
       if (raw !== null && typeof raw !== 'undefined' && raw !== '' && isFinite(rv) && rv >= 1) {

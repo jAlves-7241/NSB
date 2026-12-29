@@ -922,21 +922,32 @@
       cal.lastMatchDay = prevDay;
 
       var isSeasonDone = Boolean(state.season.finished);
-      var nextDay = isSeasonDone ? (prevDay + 3) : this.getNextFixtureDay(state);
-      if (nextDay <= prevDay) {
-        nextDay = prevDay + 1;
-      }
+      var rawNextDay = isSeasonDone ? (prevDay + 3) : this.getNextFixtureDay(state);
+      var isOutOfOrder = !isSeasonDone && rawNextDay <= prevDay;
+      var nextDay = isOutOfOrder ? prevDay : rawNextDay;
 
       var restDays = Math.max(0, nextDay - prevDay - 1);
       cal.currentDay = nextDay;
-      cal.lastRestDays = restDays;
+      cal.lastRestDays = isOutOfOrder ? null : restDays;
       if (state.season) state.season.currentDay = cal.currentDay;
 
-      var rec = computeRestRecovery(state, restDays);
+      var rec = isOutOfOrder
+        ? {
+          restDays: 0,
+          baseEnergy: 0,
+          passiveEnergy: 0,
+          totalEnergy: 0,
+          baseLoadClear: 0,
+          passiveLoadClear: 0,
+          totalLoadClear: 0,
+          b2bLoadPenalty: 0,
+          meta: { label: 'Sobreposição de calendário', short: 'Sobrep.', cls: 'pill-cyan', severity: 'normal' }
+        }
+        : computeRestRecovery(state, restDays);
       var energyBeforeRest = Math.round(p.energy);
       var loadBeforeRest = Math.round(p.fatigueLoad || 0);
 
-      if (!isSeasonDone) {
+      if (!isSeasonDone && !isOutOfOrder) {
         p.energy = clamp(p.energy + rec.totalEnergy, 5, 100);
         p.fatigueLoad = clamp((p.fatigueLoad || 0) - rec.totalLoadClear + rec.b2bLoadPenalty, 0, 100);
       }

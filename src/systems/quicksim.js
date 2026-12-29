@@ -409,7 +409,7 @@
       else endEnergy = startEnergy - estimate;
     } else if (estimate && typeof estimate === 'object') {
       endEnergy = pickNumber(estimate, [
-        'endEnergy', 'energyAfter', 'energyRemaining', 'remainingEnergy', 'finalEnergy', 'newEnergy'
+        'estEndEnergy', 'endEnergy', 'energyAfter', 'energyRemaining', 'remainingEnergy', 'finalEnergy', 'newEnergy'
       ]);
       if (endEnergy === null) {
         var signedDelta = pickNumber(estimate, [
@@ -422,7 +422,7 @@
       }
       if (endEnergy === null) {
         var cost = pickNumber(estimate, [
-          'energyCost', 'estimatedEnergyCost', 'energyDrain', 'estimatedEnergyDrain', 'drain',
+          'netDrain', 'energyCost', 'estimatedEnergyCost', 'energyDrain', 'estimatedEnergyDrain', 'drain',
           'energyLoss', 'matchEnergyCost', 'cost', 'totalDrain', 'totalCost', 'drainAmount', 'estimatedEnergy'
         ]);
         if (cost !== null) endEnergy = startEnergy - Math.abs(cost);
@@ -577,8 +577,12 @@
     }
 
     var oppRating = getEffectiveRatingSafe(state, oppTeam, fixture.opponentId);
-    var myRating = (typeof myTeam.rating === 'number' && isFinite(myTeam.rating)) ? myTeam.rating : 65;
-    var myTeamForCtx = myTeam;
+    var myRating = isIntlComp(competition)
+      ? ((typeof myTeam.rating === 'number' && isFinite(myTeam.rating)) ? myTeam.rating : 65)
+      : getEffectiveRatingSafe(state, myTeam, myTeam.id);
+    var myTeamForCtx = (myRating !== (typeof myTeam.rating === 'number' ? myTeam.rating : null))
+      ? cloneWithRating(myTeam, myRating)
+      : myTeam;
     var oppTeamForCtx = (oppRating !== (typeof oppTeam.rating === 'number' ? oppTeam.rating : null))
       ? cloneWithRating(oppTeam, oppRating)
       : oppTeam;

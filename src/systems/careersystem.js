@@ -322,7 +322,10 @@
       var isSummerFiba = comp === 'fiba_eurobasket' || comp === 'fiba_world_cup' || comp === 'fiba_olympics';
       var isIntlComp = comp === 'intl' || comp === 'fiba_windows' || isSummerFiba;
       var baseWage = isIntlComp ? Math.round(p.wage * 1.35) : p.wage;
-      var winBonus = won ? ((p.contract && p.contract.winBonus) || div.winBonus) : 0;
+      var contractWinBonus = (p.contract && typeof p.contract.winBonus === 'number' && isFinite(p.contract.winBonus))
+        ? p.contract.winBonus
+        : div.winBonus;
+      var winBonus = won ? contractWinBonus : 0;
       var isWorldState = NSB.core && typeof NSB.core.isWorldSave === 'function' && NSB.core.isWorldSave(state);
       if (comp === 'cup' && won) {
         var cupIsFinal = Boolean(result.fixture && (result.fixture.isFinal ||
@@ -437,21 +440,28 @@
       // Accumulated Fatigue Load from the match itself (Load Management & low mins clear load; heavy hard mins spike it!)
       var minsPlayed = result.stats.minutes || 0;
       var loadBeforeMatch = Math.round(p.fatigueLoad || 0);
-      var loadDelta = didNotPlay
-        ? -18
-        : (result.loadManagement
-          ? -12
-          : (minsPlayed >= 33 && result.workRate === 'hard'
-            ? 24
-            : (minsPlayed >= 30 && result.workRate === 'hard'
-              ? 18
-              : (minsPlayed >= 32
-                ? 14
-                : (minsPlayed >= 24
-                  ? (result.workRate === 'easy' ? 2 : 9)
-                  : (minsPlayed <= 14 ? -6 : 2))))));
-      if (result.wentToOvertime && !didNotPlay) loadDelta += 8;
-      p.fatigueLoad = NSB.core.clamp((p.fatigueLoad || 0) + loadDelta, 0, 100);
+      var loadDelta;
+      if (typeof result.endFatigueLoad === 'number' && isFinite(result.endFatigueLoad)) {
+        var targetLoad = NSB.core.clamp(Math.round(result.endFatigueLoad), 0, 100);
+        loadDelta = targetLoad - loadBeforeMatch;
+        p.fatigueLoad = targetLoad;
+      } else {
+        loadDelta = didNotPlay
+          ? -18
+          : (result.loadManagement
+            ? -12
+            : (minsPlayed >= 33 && result.workRate === 'hard'
+              ? 24
+              : (minsPlayed >= 30 && result.workRate === 'hard'
+                ? 18
+                : (minsPlayed >= 32
+                  ? 14
+                  : (minsPlayed >= 24
+                    ? (result.workRate === 'easy' ? 2 : 9)
+                    : (minsPlayed <= 14 ? -6 : 2))))));
+        if (result.wentToOvertime && !didNotPlay) loadDelta += 8;
+        p.fatigueLoad = NSB.core.clamp((p.fatigueLoad || 0) + loadDelta, 0, 100);
+      }
 
       // Capture exact end-of-match energy (NO hidden +5% freebie — rest days handle recovery transparently!)
       var beforeEnergy = Math.round(p.energy);
@@ -496,15 +506,15 @@
         if (rating > p.careerStats.bestMatchRating) {
           p.careerStats.bestMatchRating = rating;
         }
-      }
-      if (won) {
-        p.careerStats.wins += 1;
-        p.careerStats.winStreak += 1;
-        if (p.careerStats.winStreak > p.careerStats.bestWinStreak) {
-          p.careerStats.bestWinStreak = p.careerStats.winStreak;
+        if (won) {
+          p.careerStats.wins += 1;
+          p.careerStats.winStreak += 1;
+          if (p.careerStats.winStreak > p.careerStats.bestWinStreak) {
+            p.careerStats.bestWinStreak = p.careerStats.winStreak;
+          }
+        } else {
+          p.careerStats.winStreak = 0;
         }
-      } else {
-        p.careerStats.winStreak = 0;
       }
 
       // Skill XP from match performance (minimal XP on DNP)
@@ -536,7 +546,7 @@
       Object.keys(xpMap).forEach(function (k) {
         var xp = xpMap[k];
         if (isWorldState) {
-          xp = xp * worldXpScale;
+          xp = Math.round(xp * worldXpScale);
           if (p.skills && p.skills[k] >= 78) xp = Math.round(xp * 0.80);
         }
         if (isQuickSim) {
@@ -546,7 +556,7 @@
         if (xpMap[k] > 10 && p.skillLastUsed) {
           p.skillLastUsed[k] = p.careerStats.games;
         }
-        var ups = NSB.systems.training.addSkillXp(state, k, xp);
+        var ups = NSB.systems.training.addSkillXp(state, k, xp, { touchLastUsed: false });
         if (ups > 0) skillGains.push({ key: k, delta: ups });
       });
 

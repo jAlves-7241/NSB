@@ -663,8 +663,11 @@
     if (!p.skills || typeof p.skills !== 'object') {
       p.skills = Object.assign({}, basePos.baseSkills);
     }
-    if (!isFinite(Number(p.skills.speed))) {
-      p.skills.speed = isFinite(Number(p.skills.physical)) ? Number(p.skills.physical) : basePos.baseSkills.speed;
+    var validNum = function (v) {
+      return v !== null && typeof v !== 'undefined' && v !== '' && typeof v !== 'boolean' && isFinite(Number(v));
+    };
+    if (!validNum(p.skills.speed)) {
+      p.skills.speed = validNum(p.skills.physical) ? Number(p.skills.physical) : basePos.baseSkills.speed;
       delete p.skills.physical;
     }
     ['shooting2', 'shooting3', 'passing', 'dribbling', 'defense', 'speed'].forEach(function (k) {
@@ -674,8 +677,8 @@
     if (!p.skillXp || typeof p.skillXp !== 'object') {
       p.skillXp = { shooting2: 0, shooting3: 0, passing: 0, dribbling: 0, defense: 0, speed: 0 };
     }
-    if (!isFinite(Number(p.skillXp.speed))) {
-      p.skillXp.speed = isFinite(Number(p.skillXp.physical)) ? Number(p.skillXp.physical) : 0;
+    if (!validNum(p.skillXp.speed)) {
+      p.skillXp.speed = validNum(p.skillXp.physical) ? Number(p.skillXp.physical) : 0;
       delete p.skillXp.physical;
     }
     ['shooting2', 'shooting3', 'passing', 'dribbling', 'defense', 'speed'].forEach(function (k) {
@@ -684,8 +687,8 @@
 
     if (!p.skillLastUsed || typeof p.skillLastUsed !== 'object') {
       p.skillLastUsed = { shooting2: 0, shooting3: 0, passing: 0, dribbling: 0, defense: 0, speed: 0 };
-    } else if (!isFinite(Number(p.skillLastUsed.speed))) {
-      p.skillLastUsed.speed = isFinite(Number(p.skillLastUsed.physical)) ? Number(p.skillLastUsed.physical) : 0;
+    } else if (!validNum(p.skillLastUsed.speed)) {
+      p.skillLastUsed.speed = validNum(p.skillLastUsed.physical) ? Number(p.skillLastUsed.physical) : 0;
       delete p.skillLastUsed.physical;
     }
     ['shooting2', 'shooting3', 'passing', 'dribbling', 'defense', 'speed'].forEach(function (k) {
@@ -1170,8 +1173,17 @@
     var state = stateOrCoachRel;
     var p = state.player;
     var team = teamOverride || NSB.data.getTeamById(p.teamId);
+    var teamRating = (team && typeof team.rating === 'number' && isFinite(team.rating)) ? team.rating : 65;
+    var lookupId = team && team.id ? team.id : p.teamId;
+    if (lookupId && state && state.world && state.world.clubRatings &&
+        Object.prototype.hasOwnProperty.call(state.world.clubRatings, lookupId)) {
+      var effClubRating = NSB.core.getEffectiveClubRating(state, lookupId);
+      if (typeof effClubRating === 'number' && isFinite(effClubRating) && effClubRating > 0) {
+        teamRating = effClubRating;
+      }
+    }
     var playerOvr = NSB.core.getPlayerOvr(state);
-    var ovrGap = playerOvr - team.rating;
+    var ovrGap = playerOvr - teamRating;
     var coach = (p.relations && p.relations.coach) || 44;
     var fans = (p.relations && p.relations.fans) || 22;
     var formInfo = NSB.core.getRecentForm(state);
@@ -1231,10 +1243,10 @@
         provingCameo: hasProvingOpportunity,
         momentsBonus: -3,
         warningText: hasProvingOpportunity
-          ? 'Abaixo do nível do plantel (OVR ' + playerOvr + ' vs ' + team.rating + '), mas tens uma janela de ~5-6 min para impressionar o mister!'
+          ? 'Abaixo do nível do plantel (OVR ' + playerOvr + ' vs ' + teamRating + '), mas tens uma janela de ~5-6 min para impressionar o mister!'
           : (severeDnp
-            ? 'Nível abaixo do plantel (OVR ' + playerOvr + ' vs ' + team.rating + '). Só entras em Garbage Time (+24) — treina antes do jogo para ganhar uma oportunidade!'
-            : 'Abaixo do nível da equipa (OVR ' + playerOvr + ' vs ' + team.rating + '). Aproveita os minutos curtos para subir na rotação!')
+            ? 'Nível abaixo do plantel (OVR ' + playerOvr + ' vs ' + teamRating + '). Só entras em Garbage Time (+24) — treina antes do jogo para ganhar uma oportunidade!'
+            : 'Abaixo do nível da equipa (OVR ' + playerOvr + ' vs ' + teamRating + '). Aproveita os minutos curtos para subir na rotação!')
       };
     } else if (statusScore < 34) {
       tier = {

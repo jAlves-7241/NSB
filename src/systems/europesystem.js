@@ -184,7 +184,9 @@
 
   function isCompactRules(rules) {
     if (!rules || typeof rules !== 'object') return true;
-    return rules.playoffMode !== 'full';
+    var mode = rules.playoffMode;
+    if (mode === 'real' || mode === 'full') return false;
+    return true;
   }
 
   function getEuroLegs(rules) {
@@ -658,6 +660,27 @@
             if (ord.length && (!out.byDivision[divId] || ord.length > out.byDivision[divId].length)) {
               out.byDivision[divId] = ord;
             }
+          }
+        }
+      }
+      // World v3 championsBySeason format: entry.countries[countryId] = { championId, cupWinnerId, supercupWinnerId }
+      if (entry.countries && typeof entry.countries === 'object' && !Array.isArray(entry.countries)) {
+        for (var pci = 0; pci < countries.length; pci++) {
+          var pc = countries[pci];
+          if (!pc || !pc.id || !pc.tier1Id) continue;
+          var pcid = String(pc.id);
+          if (!hasOwn(entry.countries, pcid)) continue;
+          var crec = entry.countries[pcid];
+          if (!crec || typeof crec !== 'object') continue;
+          var pt1 = String(pc.tier1Id);
+          var pch = normalizeTeamId(crec.championId) || normalizeTeamId(crec.champion) || normalizeTeamId(crec.winnerId);
+          if (pch && !out.champions[pt1]) out.champions[pt1] = pch;
+          var pcup = normalizeTeamId(crec.cupWinnerId) || normalizeTeamId(crec.cupWinner);
+          var pList = [];
+          if (pch) pList.push(pch);
+          if (pcup && (!pch || String(pcup) !== String(pch))) pList.push(pcup);
+          if (pList.length && (!out.byDivision[pt1] || pList.length > out.byDivision[pt1].length)) {
+            out.byDivision[pt1] = pList;
           }
         }
       }
@@ -1837,7 +1860,8 @@
     var bracket = null;
     try {
       if (NSB.systems && NSB.systems.playoffs && typeof NSB.systems.playoffs.createChampionshipPlayoff === 'function') {
-        bracket = NSB.systems.playoffs.createChampionshipPlayoff(div, rows, { playoffMode: compact ? 'compact' : 'full' }, {});
+        var euroPlayoffMode = compact ? 'compact' : ((rules && (rules.playoffMode === 'real' || rules.playoffMode === 'full')) ? rules.playoffMode : 'real');
+        bracket = NSB.systems.playoffs.createChampionshipPlayoff(div, rows, { playoffMode: euroPlayoffMode }, {});
       }
     } catch (e) {
       bracket = null;
@@ -2497,33 +2521,31 @@
     for (var k = 0; k < foundWin.matches.length; k++) if (foundWin.matches[k].played) cnt++;
     foundWin.playedCount = cnt;
     foundWin.finished = cnt >= foundWin.matches.length;
-    // Career international cap (player played this match)
-    if (state.player) {
-      if (!state.player.careerStats || typeof state.player.careerStats !== 'object') state.player.careerStats = {};
-      if (!isFiniteNum(state.player.careerStats.intlCaps)) state.player.careerStats.intlCaps = 0;
-      state.player.careerStats.intlCaps = toInt(state.player.careerStats.intlCaps, 0) + 1;
-    }
     return makeWindowFixture(intl, foundWin, wins.indexOf(foundWin), foundMatch, foundIdx);
   }
 
-  function checkEuroFibaOverlap(state, euroMatch, fibaMatch) {
+  function checkEuroFibaOverlap(state, euroMatch, fibaMatch, opts) {
     var res = { hasOverlap: false, blockedByContract: false, canReschedule: false };
     if (!state || !euroMatch || !fibaMatch) return res;
     var dEuro = Number(euroMatch.day);
     var dFiba = Number(fibaMatch.day);
     if (!isFinite(dEuro) || !isFinite(dFiba)) return res;
     if (Math.abs(dEuro - dFiba) > 1) return res;
-    var europe = state.season && state.season.europe ? state.season.europe : null;
-    var playerCompId = europe ? europe.playerCompId : null;
-    if (!playerCompId && euroMatch.competition === 'euroleague') playerCompId = 'euroleague';
-    if (playerCompId !== 'euroleague') return res;
-    var sn = getSeasonNumber(state);
-    var pTeam = state.player && state.player.teamId !== null && typeof state.player.teamId !== 'undefined' ? String(state.player.teamId) : '';
-    var seed = 'overlap:' + sn + ':' + Math.floor(dEuro) + ':' + Math.floor(dFiba) + ':' + pTeam + ':' + strOr(euroMatch.opponentId, '') + ':' + strOr(fibaMatch.opponentId, '');
-    var roll = hashString(seed) % 100;
-    if (roll >= 18) return res;
+    var forceOverlap = Boolean(opts && opts.forceOverlap);
+    if (!forceOverlap) {
+      var europe = state.season && state.season.europe ? state.season.europe : null;
+      var playerCompId = europe ? europe.playerCompId : null;
+      if (!playerCompId && euroMatch.competition === 'euroleague') playerCompId = 'euroleague';
+      if (playerCompId !== 'euroleague') return res;
+      var sn = getSeasonNumber(state);
+      var pTeam = state.player && state.player.teamId !== null && typeof state.player.teamId !== 'undefined' ? String(state.player.teamId) : '';
+      var seed = 'overlap:' + sn + ':' + Math.floor(dEuro) + ':' + Math.floor(dFiba) + ':' + pTeam + ':' + strOr(euroMatch.opponentId, '') + ':' + strOr(fibaMatch.opponentId, '');
+      var roll = hashString(seed) % 100;
+      if (roll >= 18) return res;
+    }
     res.hasOverlap = true;
     var clause = state.player && state.player.contract ? state.player.contract.fibaReleaseClause : null;
+    if (!clause && state.player && state.player.fibaReleaseClause) clause = state.player.fibaReleaseClause;
     res.blockedByContract = (clause === 'club_priority');
     res.canReschedule = !res.blockedByContract;
     // Mark overlapOffered on the matching window (kept compact)

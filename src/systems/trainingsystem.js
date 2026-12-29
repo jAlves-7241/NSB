@@ -27,11 +27,12 @@
       return Math.max(this.MIN_TRAINING_ENERGY_COST, this.TRAINING_ENERGY_COST - save);
     },
 
-    addSkillXp: function (state, skillKey, xpAmount) {
+    addSkillXp: function (state, skillKey, xpAmount, opts) {
       var p = state.player;
       if (typeof p.skills[skillKey] !== 'number') return 0;
       p.skillXp[skillKey] = (p.skillXp[skillKey] || 0) + xpAmount;
-      if (p.skillLastUsed) {
+      var touchLastUsed = !(opts && opts.touchLastUsed === false);
+      if (touchLastUsed && p.skillLastUsed) {
         p.skillLastUsed[skillKey] = p.careerStats.games;
       }
       var gainedLevels = 0;

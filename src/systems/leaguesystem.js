@@ -514,11 +514,12 @@
     function wrapEurope(ev) {
       if (!ev || typeof ev.checkEuroFibaOverlap !== 'function' || ev.checkEuroFibaOverlap._nsbOverlapGuard) return ev;
       var original = ev.checkEuroFibaOverlap;
-      var guarded = function (state, euroMatch, fibaMatch) {
+      var guarded = function (state, euroMatch, fibaMatch, opts) {
         var result = null;
         try { result = original.apply(this, arguments); } catch (e) { result = null; }
         if (result && result.hasOverlap) return result;
         var empty = { hasOverlap: false, blockedByContract: false, canReschedule: false };
+        if (!(opts && opts.forceOverlap)) return result || empty;
         if (!euroMatch || !fibaMatch) return result || empty;
         var ed = typeof euroMatch.day === 'number' ? euroMatch.day : null;
         var fd = typeof fibaMatch.day === 'number' ? fibaMatch.day : null;
@@ -4095,10 +4096,33 @@
       var playerMovement = null;
       if (world) {
         activeLeagueForSummary = this.getLeagueState ? this.getLeagueState(state, state.player.divisionId) : null;
+        var summaryPhase = state.season.phase;
+        var hasActivePlayoffs = summaryPhase === 'playoffs' ||
+          Boolean(state.season._playoffsPendingAfterCup) ||
+          Boolean(activeLeagueForSummary && activeLeagueForSummary.playoffs && !activeLeagueForSummary.playoffs.finished);
+        var hasActiveSummer = summaryPhase === 'intl_summer' ||
+          Boolean(state.season.intl && state.season.intl.summer &&
+            state.season.intl.summer.playerCalledUp &&
+            !state.season.intl.summer.finished &&
+            state.season.intl.summer.phase !== 'finished');
+        var hasActiveEurope = false;
+        if (state.season.europe && state.season.europe.playerCompId) {
+          var activeEuroComp = state.season.europe[state.season.europe.playerCompId];
+          if (activeEuroComp && !activeEuroComp.finished) {
+            if (NSB.systems && NSB.systems.europe && typeof NSB.systems.europe.getNextPlayerEuroMatch === 'function') {
+              hasActiveEurope = Boolean(NSB.systems.europe.getNextPlayerEuroMatch(state));
+            } else {
+              hasActiveEurope = true;
+            }
+          }
+        }
         var atWorldSeasonEnd = Boolean(state.season.finished) ||
-          state.season.phase === 'offseason' ||
-          Boolean(activeLeagueForSummary && activeLeagueForSummary.totalRounds > 0 &&
-            activeLeagueForSummary.round >= activeLeagueForSummary.totalRounds);
+          summaryPhase === 'offseason' ||
+          (!hasActivePlayoffs && !hasActiveSummer && !hasActiveEurope &&
+            !state.season.pendingSpecialMatch &&
+            Boolean(activeLeagueForSummary && activeLeagueForSummary.totalRounds > 0 &&
+              activeLeagueForSummary.round >= activeLeagueForSummary.totalRounds &&
+              (!activeLeagueForSummary.playoffs || activeLeagueForSummary.playoffs.finished)));
         if (atWorldSeasonEnd) {
           this.computeWorldSeasonAwards(state);
           var movementsSummary = computeWorldSeasonMovements(state);
