@@ -1,4 +1,4 @@
-# 🏀 New Star Basket — Classic NSS Edition (v1.0)
+# 🏀 New Star Basket
 
 Clone fiel ao espírito do clássico **New Star Soccer**, adaptado ao basquetebol com estética **retro arcade** e física 2.5D jogável em `<canvas>`.
 
