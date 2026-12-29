@@ -2,7 +2,7 @@
    New Star Basket — Service Worker (Offline PWA Support)
    ========================================================================== */
 
-var CACHE_VERSION = 'nsb-pwa-v10';
+var CACHE_VERSION = 'nsb-pwa-v11';
 var FONT_CACHE = 'nsb-fonts-v1';
 
 var APP_ASSETS = [
