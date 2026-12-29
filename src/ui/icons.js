@@ -49,10 +49,13 @@
     },
 
     teamCrest: function (team, size) {
+      var esc = (NSB.ui && typeof NSB.ui.escapeHtml === 'function')
+        ? NSB.ui.escapeHtml
+        : function (v) { return String(v === undefined || v === null ? '' : v); };
       var s = size || 34;
-      var p = team ? team.primary : '#F2541B';
-      var sec = team ? team.secondary : '#FFFFFF';
-      var code = team ? team.short : 'NSB';
+      var p = esc(team ? team.primary : '#F2541B');
+      var sec = esc(team ? team.secondary : '#FFFFFF');
+      var code = esc(team ? team.short : 'NSB');
 
       return (
         '<svg width="' + s + '" height="' + s + '" viewBox="0 0 40 40" style="display:block;flex-shrink:0;" xmlns="http://www.w3.org/2000/svg">' +
@@ -66,17 +69,21 @@
     },
 
     playerAvatar: function (avatar, jerseyColor, number, size) {
+      var esc = (NSB.ui && typeof NSB.ui.escapeHtml === 'function')
+        ? NSB.ui.escapeHtml
+        : function (v) { return String(v === undefined || v === null ? '' : v); };
       var s = size || 48;
-      var skin = (avatar && avatar.skin) || '#E8B892';
-      var hair = (avatar && avatar.hair) || '#2C1B18';
-      var band = (avatar && avatar.band) || '#F2541B';
-      var jCol = jerseyColor || '#F2541B';
+      var skin = esc((avatar && avatar.skin) || '#E8B892');
+      var hair = esc((avatar && avatar.hair) || '#2C1B18');
+      var band = esc((avatar && avatar.band) || '#F2541B');
+      var jCol = esc(jerseyColor || '#F2541B');
+      var num = esc((number !== undefined && number !== null && number !== '') ? number : 10);
 
       return (
         '<svg width="' + s + '" height="' + s + '" viewBox="0 0 48 48" style="display:block;flex-shrink:0;" xmlns="http://www.w3.org/2000/svg">' +
           '<rect x="2" y="2" width="44" height="44" rx="3" fill="#12141A" stroke="#12141A" stroke-width="2.5"/>' +
           '<path d="M10 45 C10 34 15 31 24 31 C33 31 38 34 38 45 Z" fill="' + jCol + '" stroke="#12141A" stroke-width="2"/>' +
-          '<text x="24" y="42.5" text-anchor="middle" font-family="Barlow Condensed, Impact, sans-serif" font-weight="900" font-size="10" fill="#FFFFFF">' + (number || 10) + '</text>' +
+          '<text x="24" y="42.5" text-anchor="middle" font-family="Barlow Condensed, Impact, sans-serif" font-weight="900" font-size="10" fill="#FFFFFF">' + num + '</text>' +
           '<rect x="16" y="12" width="16" height="17" rx="5" fill="' + skin + '" stroke="#12141A" stroke-width="2"/>' +
           '<path d="M15 16 C15 9 33 9 33 16 Z" fill="' + hair + '" stroke="#12141A" stroke-width="1.8"/>' +
           '<rect x="15.5" y="14.5" width="17" height="3.2" fill="' + band + '" stroke="#12141A" stroke-width="1.2"/>' +

@@ -520,9 +520,10 @@
   function getIntlIdentity(state) {
     var isWorld = Boolean(NSB.core && typeof NSB.core.isWorldSave === 'function' && NSB.core.isWorldSave(state));
     var p = (state && state.player) || {};
+    var natId = p.nationality || p.countryId;
     var country = null;
-    if (p.countryId && NSB.data && typeof NSB.data.getCountry === 'function') {
-      country = NSB.data.getCountry(p.countryId);
+    if (natId && NSB.data && typeof NSB.data.getCountry === 'function') {
+      country = NSB.data.getCountry(natId);
     }
     if (!country && NSB.systems && NSB.systems.europe && typeof NSB.systems.europe.getPlayerNationalTeam === 'function') {
       var nt = null;

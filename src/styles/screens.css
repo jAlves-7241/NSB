@@ -629,8 +629,9 @@
    ========================================================================== */
 
 .subtab-btn {
+  flex: 1 0 auto;
   font-size: 12.5px;
-  padding: 7px 3px;
+  padding: 7px 8px;
   white-space: nowrap;
 }
 

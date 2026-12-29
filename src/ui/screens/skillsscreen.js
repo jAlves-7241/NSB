@@ -67,7 +67,7 @@
           '</div>' +
           (trainer
             ? '<div style="font-size:11px;color:var(--gold);font-weight:700;margin-top:7px;">Preparador ' + trainer.name + ': +' + Math.round((trainer.xpMult - 1) * 100) + '% XP · Custo treino: ' + trainCost + '%⚡' + (trainer.trainEnergySave ? ' (-' + trainer.trainEnergySave + '%)' : '') + (trainer.decayProtection >= 1 ? ' · Sem Decaimento' : '') + '</div>'
-            : '<div style="font-size:10.5px;color:var(--text-light-muted);margin-top:7px;">Treino ilimitado enquanto tiveres energia! Custo base: ' + trainCost + '%⚡ (Preparadores reduzem até 33%⚡).</div>') +
+            : '<div style="font-size:10.5px;color:var(--text-light-muted);margin-top:7px;">Treino ilimitado enquanto tiveres energia! Custo base: ' + trainCost + '%⚡ (Preparadores reduzem para 33%⚡).</div>') +
           dunkChipHtml +
         '</div>';
 
@@ -114,18 +114,20 @@
 
       container.querySelectorAll('[data-train]').forEach(function (btn) {
         btn.addEventListener('click', function () {
+          var liveState = NSB.core.store.getState() || state;
           var key = btn.getAttribute('data-train');
-          var curCost = NSB.systems.training.getTrainingEnergyCost(state);
-          if (state.player.energy < curCost + 5) {
+          var curCost = NSB.systems.training.getTrainingEnergyCost(liveState);
+          if (liveState.player.energy < curCost + 5) {
             NSB.ui.router.toast('Energia baixa! Precisas de pelo menos ' + (curCost + 5) + '%⚡.', 'danger');
             return;
           }
+          var liveEff = NSB.core.getEffectiveSkills(liveState);
           var zone = container.querySelector('#drill-zone');
           stopDrill();
           activeDrillHandle = NSB.match.keyMomentAdapter.mountTrainingDrill(
             zone,
             key,
-            eff[key],
+            liveEff[key],
             function (drillRes) {
               activeDrillHandle = null;
               var res;

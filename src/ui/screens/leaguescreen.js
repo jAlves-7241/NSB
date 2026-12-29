@@ -167,11 +167,12 @@
   function getIntlFlag(state) {
     var isWorld = Boolean(NSB.core && typeof NSB.core.isWorldSave === 'function' && NSB.core.isWorldSave(state));
     var p = (state && state.player) || {};
-    if (p.countryId && NSB.data && typeof NSB.data.getCountry === 'function') {
-      var c = NSB.data.getCountry(p.countryId);
+    var natId = p.nationality || p.countryId;
+    if (natId && NSB.data && typeof NSB.data.getCountry === 'function') {
+      var c = NSB.data.getCountry(natId);
       if (c && c.flag) return String(c.flag);
     }
-    if (!isWorld || p.countryId === 'prt') return '🇵🇹';
+    if (!isWorld || natId === 'prt') return '🇵🇹';
     return '🌍';
   }
 
@@ -1836,16 +1837,17 @@
     if (euro && typeof euro.getPlayerNationalTeam === 'function') {
       try { nt = euro.getPlayerNationalTeam(state); } catch (e) { nt = null; }
     }
-    if (!nt && player.countryId && euro && typeof euro.getNationalTeam === 'function') {
-      try { nt = euro.getNationalTeam(player.countryId); } catch (e2) { nt = null; }
+    var natId = player.nationality || player.countryId;
+    if (!nt && natId && euro && typeof euro.getNationalTeam === 'function') {
+      try { nt = euro.getNationalTeam(natId); } catch (e2) { nt = null; }
     }
     if (typeof nt === 'string') nt = { name: nt };
     if (!nt || typeof nt !== 'object') {
-      nt = { id: player.countryId !== undefined && player.countryId !== null ? player.countryId : '', name: 'Seleção Nacional', short: '—' };
+      nt = { id: natId !== undefined && natId !== null ? natId : '', name: 'Seleção Nacional', short: '—' };
     }
     var ntId = nt.id !== undefined && nt.id !== null ? nt.id :
       (nt.teamId !== undefined && nt.teamId !== null ? nt.teamId :
-        (player.countryId !== undefined && player.countryId !== null ? player.countryId : ''));
+        (natId !== undefined && natId !== null ? natId : ''));
     var ntName = firstDefined(nt, ['name', 'fullName', 'title']);
     if (ntName === undefined || ntName === null || String(ntName) === '') ntName = 'Seleção Nacional';
     var ntShort = firstDefined(nt, ['short', 'shortName', 'abbr']);
@@ -1856,8 +1858,8 @@
     if (caps === null) caps = numField(cs, ['intlCaps', 'caps'], null);
     if (caps === null) caps = numField(intl, ['caps', 'intlCaps'], null);
     if (caps === null) caps = numField(nt, ['caps', 'intlCaps'], 0);
-    var pts = numField(player, ['intlPoints', 'points'], null);
-    if (pts === null) pts = numField(cs, ['intlPoints', 'points'], null);
+    var pts = numField(player, ['intlPoints'], null);
+    if (pts === null) pts = numField(cs, ['intlPoints'], null);
     if (pts === null) pts = numField(intl, ['points', 'intlPoints'], null);
     if (pts === null) pts = numField(nt, ['points', 'intlPoints'], 0);
 
@@ -2126,7 +2128,7 @@
                 rowsHtml +
               '</tbody>' +
             '</table>' +
-            '<div style="display:flex;gap:12px;font-size:10.5px;font-weight:700;color:var(--text-muted);padding:8px 10px;background:#F4F1EA;border-top:1.5px solid var(--border-ink);">' +
+            '<div style="display:flex;flex-wrap:wrap;gap:12px;font-size:10.5px;font-weight:700;color:var(--text-muted);padding:8px 10px;background:#F4F1EA;border-top:1.5px solid var(--border-ink);">' +
               legendHtml +
             '</div>' +
           '</div>';

@@ -225,9 +225,12 @@
             s.roundLog.map(function (m) {
               var ht = NSB.data.getTeamById(m.homeId);
               var at = NSB.data.getTeamById(m.awayId);
+              var esc = (NSB.ui && typeof NSB.ui.escapeHtml === 'function')
+                ? NSB.ui.escapeHtml
+                : function (v) { return String(v === undefined || v === null ? '' : v); };
               return (
                 '<div class="flex-between" style="font-size:12.5px;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.08);' + (m.isPlayerMatch ? 'color:var(--gold);font-weight:800;' : '') + '">' +
-                  '<span>' + ht.short + ' vs ' + at.short + '</span>' +
+                  '<span>' + esc(ht.short) + ' vs ' + esc(at.short) + '</span>' +
                   '<span style="font-family:var(--font-display);font-size:15px;font-weight:900;">' + m.homeScore + ' - ' + m.awayScore + '</span>' +
                 '</div>'
               );

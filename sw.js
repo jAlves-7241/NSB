@@ -119,7 +119,7 @@ self.addEventListener('fetch', function (event) {
             }
             return resp;
           }).catch(function () {
-            return cached;
+            return cached || Response.error();
           });
         });
       })
@@ -157,7 +157,7 @@ self.addEventListener('fetch', function (event) {
         return resp;
       }).catch(function () {
         return cache.match(req).then(function (cached) {
-          return cached || (req.mode === 'navigate' ? cache.match('./') : undefined);
+          return cached || (req.mode === 'navigate' ? cache.match('./') : Response.error());
         });
       });
     })

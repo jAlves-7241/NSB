@@ -7,6 +7,8 @@
   var activeAdapterHandle = null;
   var fastMode = false;
 
+  var activeContainer = null;
+
   function clearTimers() {
     if (timerId) {
       clearInterval(timerId);
@@ -19,6 +21,10 @@
     if (activeAdapterHandle && activeAdapterHandle.destroy) {
       activeAdapterHandle.destroy();
       activeAdapterHandle = null;
+    }
+    if (activeContainer) {
+      activeContainer.style.overflowY = '';
+      activeContainer = null;
     }
   }
 
@@ -50,14 +56,18 @@
 
       // Build persistent match DOM skeleton ONCE so canvas, ticker scroll,
       // and #km-mount-point are NEVER wiped or reloaded during live play!
+      var esc = (NSB.ui && typeof NSB.ui.escapeHtml === 'function')
+        ? NSB.ui.escapeHtml
+        : function (v) { return String(v === undefined || v === null ? '' : v); };
+      activeContainer = container;
       container.innerHTML =
         // TV Broadcast Scoreboard + Quarter Splits
         '<div id="match-scoreboard" class="match-scoreboard">' +
           '<div class="bc-bug-grid">' +
-            '<div class="bc-bug-team home" style="background:' + homeBg + ';">' +
+            '<div class="bc-bug-team home" style="background:' + esc(homeBg) + ';">' +
               '<div class="bc-bug-name-wrap">' +
-                '<div class="bc-bug-code">' + initS.homeTeam.short + (initS.playerIsHome ? ' ★' : '') + '</div>' +
-                '<div class="bc-bug-sub">' + initS.homeTeam.name + '</div>' +
+                '<div class="bc-bug-code">' + esc(initS.homeTeam.short) + (initS.playerIsHome ? ' ★' : '') + '</div>' +
+                '<div class="bc-bug-sub">' + esc(initS.homeTeam.name) + '</div>' +
               '</div>' +
               '<div id="bc-home-score" class="bc-bug-score">0</div>' +
             '</div>' +
@@ -65,10 +75,10 @@
               '<div id="bc-clock" class="bc-bug-clock"></div>' +
               '<div id="bc-status" class="bc-bug-status"></div>' +
             '</div>' +
-            '<div class="bc-bug-team away" style="background:' + awayBg + ';">' +
+            '<div class="bc-bug-team away" style="background:' + esc(awayBg) + ';">' +
               '<div class="bc-bug-name-wrap" style="text-align:right;">' +
-                '<div class="bc-bug-code">' + (!initS.playerIsHome ? '★ ' : '') + initS.awayTeam.short + '</div>' +
-                '<div class="bc-bug-sub">' + initS.awayTeam.name + '</div>' +
+                '<div class="bc-bug-code">' + (!initS.playerIsHome ? '★ ' : '') + esc(initS.awayTeam.short) + '</div>' +
+                '<div class="bc-bug-sub">' + esc(initS.awayTeam.name) + '</div>' +
               '</div>' +
               '<div id="bc-away-score" class="bc-bug-score">0</div>' +
             '</div>' +
@@ -196,7 +206,11 @@
       function startRadarAnim() {
         if (radarRafId) cancelAnimationFrame(radarRafId);
         function raf(ts) {
-          if (radarCanvas && session && !session.activeMoment && NSB.match.radar) {
+          if (!session || session.finished) {
+            radarRafId = null;
+            return;
+          }
+          if (radarCanvas && !session.activeMoment && NSB.match.radar) {
             NSB.match.radar.draw(radarCanvas, session, ts);
           }
           radarRafId = requestAnimationFrame(raf);
@@ -458,13 +472,20 @@
 
       if (nrgBtn) {
         nrgBtn.addEventListener('click', function () {
+          if (session.energy >= 100) {
+            NSB.ui.router.toast('Energia já está no máximo (100%)!', 'info');
+            return;
+          }
+          var beforeMatchEnergy = session.energy;
           var res;
           NSB.core.store.update(function (stateObj) {
             res = NSB.systems.career.drinkQuickEnergy(stateObj);
           });
           if (res && res.ok) {
             session.drinkNrgInMatch(res.energyGain || 35, res.fatigueClear || 0);
-            NSB.ui.router.toast(res.msg, 'success');
+            var realGain = Math.max(0, Math.round(session.energy - beforeMatchEnergy));
+            var msg = '⚡ +' + realGain + '% Energia' + (res.fatigueClear ? ' · -' + res.fatigueClear + ' Fadiga' : '') + '!';
+            NSB.ui.router.toast(msg, 'success');
             paint();
           } else if (res) {
             NSB.ui.router.toast(res.msg, 'danger');
@@ -524,6 +545,8 @@
           timerId = null;
         }
         if (!mountEl) return;
+        container.scrollTop = 0;
+        container.style.overflowY = 'hidden';
 
         activeAdapterHandle = NSB.match.keyMomentAdapter.mount(mountEl, context, function (kmResult) {
           activeAdapterHandle = null;
@@ -533,6 +556,7 @@
             triggerKeyMoment(res.context);
           } else {
             mountEl.innerHTML = '';
+            container.style.overflowY = '';
             if (res.event === 'halftime') {
               isHalftimePause = true;
               paint();

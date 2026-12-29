@@ -70,7 +70,7 @@
           var st = NSB.core.store.getState();
           var cash = st ? st.player.cash : 0;
           var net = st && st.casinoStats ? st.casinoStats.netProfit : 0;
-          if (bet > cash && cash >= 10) bet = Math.min(bet, cash);
+          if (!bj.active && !slots.spinning && !hilo.active && bet > cash && cash >= 10) bet = Math.min(bet, cash);
 
           var bodyHtml = '';
           if (activeGame === 'blackjack') {
@@ -98,7 +98,7 @@
                 : '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">' +
                     '<button class="btn btn-green btn-sm" id="bj-hit">PEDIR</button>' +
                     '<button class="btn btn-primary btn-sm" id="bj-stand">PARAR</button>' +
-                    '<button class="btn btn-gold btn-sm" id="bj-double"' + (cash < bet || bj.player.length > 2 ? ' disabled' : '') + '>2x DOBRAR</button>' +
+                    '<button class="btn btn-gold btn-sm" id="bj-double"' + (cash < (bj.activeBet || bet) || bj.player.length > 2 ? ' disabled' : '') + '>2x DOBRAR</button>' +
                   '</div>');
           } else if (activeGame === 'slots') {
             bodyHtml =
@@ -225,12 +225,13 @@
               if (NSB.core.audio) NSB.core.audio.cardFlip();
               var sc = bjHandScore(bj.player);
               if (sc > 21) {
+                var bustStake = bj.activeBet || bet;
                 bj.active = false;
                 bj.activeBet = 0;
-                bj.msg = '💥 REBENTASTE (' + sc + ')! Perdeste €' + bet + '.';
+                bj.msg = '💥 REBENTASTE (' + sc + ')! Perdeste €' + bustStake + '.';
                 if (NSB.core.audio) NSB.core.audio.miss();
               } else if (sc === 21) {
-                finishDealer();
+                finishDealer(false);
                 return;
               }
               render();
@@ -239,24 +240,24 @@
 
           var standBtn = modalEl.querySelector('#bj-stand');
           if (standBtn) {
-            standBtn.addEventListener('click', finishDealer);
+            standBtn.addEventListener('click', function () { finishDealer(false); });
           }
 
           var dblBtn = modalEl.querySelector('#bj-double');
           if (dblBtn) {
             dblBtn.addEventListener('click', function () {
-              if (cash < bet) return;
-              adjustCash(-bet);
-              bet = bet * 2;
-              bj.activeBet = bet;
+              var stake = bj.activeBet || bet;
+              if (cash < stake) return;
+              adjustCash(-stake);
+              var doubledStake = stake * 2;
+              bj.activeBet = doubledStake;
               bj.player.push(drawCard());
               if (NSB.core.audio) NSB.core.audio.cardFlip();
               if (bjHandScore(bj.player) > 21) {
                 bj.active = false;
                 bj.activeBet = 0;
-                bj.msg = '💥 REBENTASTE ao dobrar! Perdeste €' + bet + '.';
+                bj.msg = '💥 REBENTASTE ao dobrar! Perdeste €' + doubledStake + '.';
                 if (NSB.core.audio) NSB.core.audio.miss();
-                bet = Math.max(10, Math.round(bet / 2));
                 render();
               } else {
                 finishDealer(true);
@@ -264,7 +265,8 @@
             });
           }
 
-          function finishDealer(wasDouble) {
+          function finishDealer() {
+            var stake = bj.activeBet || bet;
             bj.active = false;
             bj.activeBet = 0;
             while (bjHandScore(bj.dealer) < 17) {
@@ -273,18 +275,17 @@
             var ps = bjHandScore(bj.player);
             var ds = bjHandScore(bj.dealer);
             if (ds > 21 || ps > ds) {
-              var payout = bet * 2;
+              var payout = stake * 2;
               adjustCash(payout, payout >= 250 ? 'Grande noite no Blackjack! Saíste com €' + payout + '!' : null);
               bj.msg = '🏆 GANHASTE! (' + ps + ' vs ' + ds + ') +€' + payout + '!';
               if (NSB.core.audio) NSB.core.audio.cash();
             } else if (ps === ds) {
-              adjustCash(bet);
+              adjustCash(stake);
               bj.msg = '🤝 EMPATE (' + ps + ')! Aposta devolvida.';
             } else {
               bj.msg = '❌ A BANCA VENCEU (' + ds + ' vs ' + ps + ').';
               if (NSB.core.audio) NSB.core.audio.miss();
             }
-            if (wasDouble) bet = Math.max(10, Math.round(bet / 2));
             render();
           }
 
@@ -301,6 +302,17 @@
 
               var ticks = 0;
               slots.timer = setInterval(function () {
+                if (!modalEl.isConnected) {
+                  clearInterval(slots.timer);
+                  slots.timer = null;
+                  if (slots.spinning && slots.activeBet > 0) {
+                    var extRefund = slots.activeBet;
+                    slots.spinning = false;
+                    slots.activeBet = 0;
+                    adjustCash(extRefund);
+                  }
+                  return;
+                }
                 ticks += 1;
                 slots.reels = [
                   SLOT_ICONS[Math.floor(Math.random() * SLOT_ICONS.length)],

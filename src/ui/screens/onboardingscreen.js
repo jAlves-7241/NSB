@@ -167,17 +167,6 @@
     '</div>';
   }
 
-  function bindSettingsTrigger(container) {
-    container.querySelectorAll('[data-action="open-settings"]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        if (NSB.core.audio) NSB.core.audio.click();
-        if (NSB.ui.modals && NSB.ui.modals.event && NSB.ui.modals.event.openSettings) {
-          NSB.ui.modals.event.openSettings();
-        }
-      });
-    });
-  }
-
   function renderSwatches(colors, field) {
     return colors.map(function (color) {
       var selected = draft[field] === color.value;
@@ -275,7 +264,6 @@
           viewMode = 'create';
           NSB.ui.screens.onboarding.render(container);
         });
-        bindSettingsTrigger(container);
         return;
       }
 
@@ -582,7 +570,6 @@
         NSB.ui.router.go('hub');
         NSB.ui.router.toast('Carreira iniciada! Boa sorte na estreia!', 'success');
       });
-      bindSettingsTrigger(container);
     }
   };
 })(window.NSB);

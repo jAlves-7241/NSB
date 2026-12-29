@@ -51,9 +51,10 @@
   function getIntlIdentity(state) {
     var isWorld = Boolean(NSB.core && typeof NSB.core.isWorldSave === 'function' && NSB.core.isWorldSave(state));
     var p = (state && state.player) || {};
+    var natId = p.nationality || p.countryId;
     var country = null;
-    if (p.countryId && NSB.data && typeof NSB.data.getCountry === 'function') {
-      country = NSB.data.getCountry(p.countryId);
+    if (natId && NSB.data && typeof NSB.data.getCountry === 'function') {
+      country = NSB.data.getCountry(natId);
     }
     if (!country && NSB.systems && NSB.systems.europe && typeof NSB.systems.europe.getPlayerNationalTeam === 'function') {
       var nt = null;
@@ -172,6 +173,8 @@
   var QUICK_SIM_STOP_INFO = {
     key_match: { toast: '🔥 O próximo jogo já é um Jogo Chave!', label: 'Jogo Chave' },
     low_energy: { toast: '⚡ Energia baixa (<35%) — recupera antes de simular.', label: 'Energia < 35%' },
+    high_fatigue: { toast: '😓 Fadiga acumulada elevada — descansa antes de simular.', label: 'Fadiga Elevada' },
+    pending_event: { toast: '📰 Resolve o dilema pendente primeiro.', label: 'Dilema Pendente' },
     dilemma: { toast: '📰 Resolve o dilema pendente primeiro.', label: 'Dilema Pendente' },
     knockout_locked: { toast: '🔒 Eliminatória apenas jogável.', label: 'Eliminatória' },
     season_finished: { toast: '🏁 Fim de Época — não há mais jogos para simular.', label: 'Fim de Época' },
@@ -185,6 +188,7 @@
     var raw = (reason === undefined || reason === null) ? '' : String(reason).trim().toLowerCase();
     if (!raw) return 'sim_failed';
     if (QUICK_SIM_STOP_INFO[raw]) return raw;
+    if (raw.indexOf('fatigue') !== -1 || raw.indexOf('fadiga') !== -1 || raw.indexOf('carga') !== -1) return 'high_fatigue';
     if (raw.indexOf('energy') !== -1 || raw.indexOf('energia') !== -1) return 'low_energy';
     if (raw.indexOf('dilemma') !== -1 || raw.indexOf('dilema') !== -1 || raw.indexOf('event') !== -1) return 'dilemma';
     if (raw.indexOf('knockout') !== -1 || raw.indexOf('eliminat') !== -1) return 'knockout_locked';
