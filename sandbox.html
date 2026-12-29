@@ -768,6 +768,20 @@
 
         var theme = THEME_PRESETS[courtThemeEl.value] || THEME_PRESETS.club_orange;
         var dm = diffMetaMap[sit.difficulty] || diffMetaMap[2];
+        var scChoice = shotClockEl ? shotClockEl.value : 'auto';
+        var sitP = sit.params || {};
+        var shotClockCfg = null;
+        if (scChoice === 'sc24') {
+          shotClockCfg = { duration: 6.5, isBuzzerBeater: false, label: '24s' };
+        } else if (scChoice === 'buzzer') {
+          shotClockCfg = { duration: 4.8, isBuzzerBeater: true, label: 'BUZZER' };
+        } else if (scChoice === 'auto' && sit.baseType !== 'freethrow' && sit.baseType !== 'defense') {
+          if (sitP.buzzerBeater) {
+            shotClockCfg = { duration: sitP.shotClockSec || 4.8, isBuzzerBeater: true, label: 'BUZZER' };
+          } else if (typeof sitP.shotClockSec === 'number') {
+            shotClockCfg = { duration: sitP.shotClockSec, isBuzzerBeater: false, label: '24s' };
+          }
+        }
         var ctx = {
           type: sit.baseType,
           situation: sit,
@@ -787,7 +801,7 @@
           awayColor: '#1D4ED8',
           competition: theme.competition,
           hotHand: Boolean(hotHandEl.checked),
-          shotClock: shotClockEl.value,
+          shotClock: shotClockCfg,
           playerIsHome: true,
           playerSkills: buildSkills(),
           energy: Number(rngEnergy.value) || 90,

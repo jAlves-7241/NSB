@@ -544,6 +544,10 @@
       }
       if (typeof scramble.x === 'number') { ball.x = scramble.x; ball.y = scramble.y; ball.z = Math.max(0, scramble.z); }
       if (typeof scramble.vx === 'number') { ball.vx = scramble.vx; ball.vy = scramble.vy; ball.vz = scramble.vz; }
+      if (!scramble.squeaked) {
+        scramble.squeaked = true;
+        if (audio && typeof audio.squeak === 'function') audio.squeak();
+      }
       ball.flying = false;
       ball.scored = false;
       env.setStatus(statusText || 'Bola solta! Toda a equipa disputa o ressalto...');
@@ -615,6 +619,14 @@
       }
       scramble.x = R.clamp(scramble.x, 12, R.W - 12);
       scramble.y = R.clamp(scramble.y, R.BASELINE_Y + 4, R.HALFCOURT_Y - 6);
+      if (looseBall && typeof looseBall.predictLanding === 'function' && scramble.z > 12 && scramble.vz !== 0) {
+        var landing = looseBall.predictLanding(scramble);
+        scramble.targetX = landing.x;
+        scramble.targetY = landing.y;
+      } else {
+        scramble.targetX = R.clamp(scramble.x, 26, R.W - 26);
+        scramble.targetY = R.clamp(scramble.y, R.BASELINE_Y + 14, R.HALFCOURT_Y - 12);
+      }
 
       ball.x = scramble.x;
       ball.y = scramble.y;
@@ -1800,7 +1812,7 @@
                   rStartX: runner.x,
                   rStartY: runner.y,
                   rEndX: R.clamp(runner.x - postAx.ux * runStepBack - postAx.px * pushSide * 6, 30, R.W - 30),
-                  rEndY: R.clamp(runner.y - postAx.uy * runStepBack - postAx.py * pushSide * 6, 126, 258),
+                  rEndY: R.clamp(runner.y - postAx.uy * runStepBack - postAx.py * pushSide * 6, isLowPost ? isoMinY : 126, 258),
                   gStartX: guard.x,
                   gStartY: guard.y,
                   gEndX: R.clamp(guard.x + postAx.ux * defPushBack + postAx.px * pushSide * 9, 28, R.W - 28),
@@ -2019,9 +2031,9 @@
             }
           }
 
-          // Glass Backboard Collision
+          // Glass Backboard Collision (shots only)
           var crossedF2B = prevY >= R.BACKBOARD_Y && ball.y < R.BACKBOARD_Y && ball.vy < 0;
-          if (crossedF2B) {
+          if (ball.intent !== 'pass' && crossedF2B) {
             var frac = (R.BACKBOARD_Y - prevY) / (ball.y - prevY);
             var hitX = prevX + (ball.x - prevX) * frac;
             var hitZ = prevZ + (ball.z - prevZ) * frac;
@@ -2042,8 +2054,8 @@
             }
           }
 
-          // Rim & Swish cylinder
-          if (!ball.scored && prevZ >= R.RIM_Z && ball.z < R.RIM_Z && ball.vz < 0) {
+          // Rim & Swish cylinder (shots only)
+          if (ball.intent !== 'pass' && !ball.scored && prevZ >= R.RIM_Z && ball.z < R.RIM_Z && ball.vz < 0) {
             var rFrac = (R.RIM_Z - prevZ) / (ball.z - prevZ);
             var rx = prevX + (ball.x - prevX) * rFrac;
             var ry = prevY + (ball.y - prevY) * rFrac;

@@ -573,7 +573,7 @@
       if (phase === 'pump_fake') {
         me.jumpZ = 26;
         foulFlash = 0.45;
-        var underRim = attacker.y <= 178 && d <= 54;
+        var underRim = attacker.y <= 178 && R.dist(attacker.x, attacker.y, R.HOOP_X, R.HOOP_Y) <= 68 && d <= 54;
 
         if (underRim) {
           // Immediate referee whistle under/near the rim -> Shooting Foul or AND-ONE!

@@ -216,6 +216,7 @@
     var scramble = NSB.match.looseBall ? NSB.match.looseBall.createScramble() : null;
     var scrambleActive = false;
     var scrambleTimer = 0;
+    var scrambleRecoverTimer = 0;
     var scrambleDuration = 0.75;
     var pendingOutcome = null;
 
@@ -348,8 +349,12 @@
     var shotTrail = [];
     var flameAccum = 0;
 
+    function hasLooseBallUpdater() {
+      return Boolean(looseBall && scramble && typeof looseBall.updateScramble === 'function');
+    }
+
     function updateLooseBallScramble(dt) {
-      if (!looseBall || !scramble || typeof looseBall.updateScramble !== 'function') return;
+      if (!hasLooseBallUpdater()) return;
       var actors = [];
       bgTeammates.forEach(function (a) { actors.push({ ref: a, team: 'off', speed: a.chaseSpeed || 96 }); });
       bgDefenders.forEach(function (a) { actors.push({ ref: a, team: 'def', speed: a.chaseSpeed || 94 }); });
@@ -357,31 +362,29 @@
       looseBall.updateScramble(scramble, ball, actors, dt, { audio: audio, particles: env.particles });
     }
 
-    function isScrambleSecured() {
-      if (!scramble) return false;
-      if (scramble.secured || scramble.securedBy || scramble.recovered || scramble.recoveredBy || scramble.resolved || scramble.done) return true;
-      if (looseBall && typeof looseBall.isSecured === 'function' && looseBall.isSecured(scramble)) return true;
-      if (looseBall && typeof looseBall.hasSecured === 'function' && looseBall.hasSecured(scramble)) return true;
-      var nearBall = false;
-      function checkActor(a) {
-        if (!nearBall && a && R.dist(a.x, a.y, ball.x, ball.y) < 14) nearBall = true;
+    function stepLooseBallPhysics(dt) {
+      if (scramble && scramble.recovered) return;
+      ball.x = R.clamp(ball.x + ball.vx * dt, 16, R.W - 16);
+      ball.y = R.clamp(ball.y + ball.vy * dt, R.BASELINE_Y + 10, (R.COURT_BOTTOM || R.H) - 18);
+      ball.vz -= R.GRAVITY * dt;
+      ball.z += ball.vz * dt;
+      if (ball.z <= 0) {
+        ball.z = 0;
+        if (ball.vz < -16) {
+          ball.vz = Math.abs(ball.vz) * 0.48;
+          if (audio) audio.bounce();
+        } else {
+          ball.vz = 0;
+        }
+        ball.vx *= 0.80;
+        ball.vy *= 0.80;
       }
-      bgTeammates.forEach(checkActor);
-      bgDefenders.forEach(checkActor);
-      defenders.forEach(checkActor);
-      return nearBall && ball.z < 44;
+      ball.spin += dt * 8;
     }
 
     function steerActorToLooseBall(actor, dt, fallbackSpeed) {
       var tx = ball.x + (actor.scatterX || 0);
       var ty = ball.y + (actor.scatterY || 0);
-      if (looseBall && scramble && typeof looseBall.getChaseTarget === 'function') {
-        var chase = looseBall.getChaseTarget(scramble, actor, ball);
-        if (chase && typeof chase.x === 'number' && typeof chase.y === 'number') {
-          tx = chase.x;
-          ty = chase.y;
-        }
-      }
       var dx = tx - actor.x;
       var dy = ty - actor.y;
       var d = Math.hypot(dx, dy);
@@ -400,6 +403,7 @@
       pendingOutcome = { result: result, banner: banner, color: color };
       scrambleActive = true;
       scrambleTimer = 0;
+      scrambleRecoverTimer = 0;
     }
 
     function isDunkReadyNow() {
@@ -528,17 +532,40 @@
 
         if (scrambleActive) {
           scrambleTimer += dt;
-          updateLooseBallScramble(dt);
-          var boardSecured = scrambleTimer >= 0.12 && isScrambleSecured();
-          if (scrambleTimer >= scrambleDuration || boardSecured) {
+          if (playerPos.jumpZ > 0 || playerPos.jumpVel > 0) {
+            playerPos.jumpZ = Math.max(0, playerPos.jumpZ + playerPos.jumpVel * dt);
+            playerPos.jumpVel -= 320 * dt;
+            if (playerPos.jumpZ <= 0 && playerPos.jumpVel < 0) playerPos.jumpVel = 0;
+          }
+          defenders.forEach(function (d) {
+            if (d.jumpZ > 0 || d.jumpVel > 0) {
+              d.jumpZ = Math.max(0, d.jumpZ + d.jumpVel * dt);
+              d.jumpVel -= 320 * dt;
+              if (d.jumpZ <= 0 && d.jumpVel < 0) d.jumpVel = 0;
+            }
+          });
+          stepLooseBallPhysics(dt);
+          if (hasLooseBallUpdater()) {
+            updateLooseBallScramble(dt);
+          } else {
+            bgTeammates.forEach(function (tm) { steerActorToLooseBall(tm, dt, 86); });
+            bgDefenders.forEach(function (df) { steerActorToLooseBall(df, dt, 80); });
+            defenders.forEach(function (d) { steerActorToLooseBall(d, dt, 96); });
+          }
+          var ringFadeDone = true;
+          if (scramble && scramble.recovered) {
+            scrambleRecoverTimer += dt;
+            ringFadeDone = !scramble.grabRing || scramble.grabRing.life <= 0 || scrambleRecoverTimer >= 0.35;
+          }
+          if ((scramble && scramble.recovered && ringFadeDone) || scrambleTimer >= scrambleDuration) {
             scrambleActive = false;
             if (pendingOutcome) {
               var finishedOutcome = pendingOutcome;
               pendingOutcome = null;
               if (!env.isFinished()) env.finish(finishedOutcome.result, finishedOutcome.banner, finishedOutcome.color);
-              return;
             }
           }
+          return;
         }
 
         if (env.setPadCue && type === 'open_layup' && !ball.flying && !env.isFinished()) {

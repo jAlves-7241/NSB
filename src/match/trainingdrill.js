@@ -62,6 +62,7 @@
       var destroyed = false;
       var done = false;
       var rafId = null;
+      var pendingTimers = [];
       var lastTs = null;
       var particles = [];
       var banner = '';
@@ -172,6 +173,17 @@
         banner = txt; bannerCol = col || '#F6AE2D'; bannerT = dur || 0.65;
       }
 
+      function scheduleTimer(fn, ms) {
+        var tid = setTimeout(function () {
+          var idx = pendingTimers.indexOf(tid);
+          if (idx !== -1) pendingTimers.splice(idx, 1);
+          if (destroyed) return;
+          fn();
+        }, ms);
+        pendingTimers.push(tid);
+        return tid;
+      }
+
       function completeDrill(stars, summaryBanner) {
         if (done || destroyed) return;
         done = true;
@@ -181,7 +193,7 @@
           if (stars >= 2) audio.cheer();
           else audio.whistle();
         }
-        setTimeout(function () {
+        scheduleTimer(function () {
           cleanup();
           onFinish({ hits: stars, total: 3, quality: quality });
         }, 950);
@@ -244,7 +256,7 @@
           } else {
             flashBanner(ball.rimHits > 0 ? 'NO ARO!' : 'FALHOU', '#DF2935', 0.65);
           }
-          setTimeout(function () {
+          scheduleTimer(function () {
             if (destroyed || done) return;
             idx += 1;
             if (idx >= spots.length) {
@@ -258,13 +270,14 @@
 
         function computeLaunch(dx, dy) {
           var px = -dx, py = -dy;
-          var len = R.clamp(Math.hypot(px, py), 0, 145);
-          if (len < NSB.match.passHelper.CANCEL_PULL_RADIUS) return null;
+          var rawLen = Math.hypot(px, py);
+          if (rawLen < NSB.match.passHelper.CANCEL_PULL_RADIUS) return null;
+          var len = R.clamp(rawLen, 0, 145);
           var targetDist = len * 2.15;
           var flightT = R.clamp(0.58 + targetDist / 380 + spin.y * 0.16, 0.48, 1.38);
           return {
-            vx: (px / len) * (targetDist / flightT),
-            vy: (py / len) * (targetDist / flightT),
+            vx: (px / rawLen) * (targetDist / flightT),
+            vy: (py / rawLen) * (targetDist / flightT),
             vz: ((R.RIM_Z - 16) + 0.5 * R.GRAVITY * flightT * flightT) / flightT,
             flightT: flightT
           };
@@ -470,7 +483,7 @@
           }
           flashBanner(msg, ok ? '#2EAD4B' : '#DF2935', 0.65);
           setScoreLabel(passHits + '/' + maxPass + ' PASSES');
-          setTimeout(function () {
+          scheduleTimer(function () {
             if (destroyed || done) return;
             passAtt += 1;
             if (passAtt >= maxPass) {
@@ -983,7 +996,7 @@
 
         function advanceBoard() {
           setScoreLabel(boardsWon + '/' + totalBoards + ' RESSALTOS');
-          setTimeout(function () {
+          scheduleTimer(function () {
             if (destroyed || done) return;
             boardIdx += 1;
             if (boardIdx >= totalBoards) {
@@ -1016,6 +1029,10 @@
       function cleanup() {
         destroyed = true;
         if (rafId) cancelAnimationFrame(rafId);
+        for (var i = 0; i < pendingTimers.length; i++) {
+          clearTimeout(pendingTimers[i]);
+        }
+        pendingTimers.length = 0;
         if (extraCleanup) extraCleanup();
       }
 

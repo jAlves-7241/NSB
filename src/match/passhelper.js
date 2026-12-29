@@ -212,11 +212,12 @@
   function computePassLaunch(dx, dy, spinYOrStyle, maxPull) {
     var R = NSB.match.renderer;
     var px = -dx, py = -dy;
-    var len = R.clamp(Math.hypot(px, py), 0, maxPull || 140);
-    if (len < CANCEL_PULL_RADIUS) return null;
+    var rawLen = Math.hypot(px, py);
+    if (rawLen < CANCEL_PULL_RADIUS) return null;
+    var len = R.clamp(rawLen, 0, maxPull || 140);
 
-    var dirX = px / len;
-    var dirY = py / len;
+    var dirX = px / rawLen;
+    var dirY = py / rawLen;
     var style = getPassStyle(spinYOrStyle);
     var spinY = typeof spinYOrStyle === 'number' ? spinYOrStyle : (style.id === 'lob' ? 0.52 : (style.id === 'bounce' ? -0.5 : 0));
 
@@ -268,11 +269,12 @@
   function computeAutoPassLaunch(origin, dx, dy, teammates, defenders, maxPull, targetTmOverride, prevTargetTm) {
     var R = NSB.match.renderer;
     var px = -dx, py = -dy;
-    var len = R.clamp(Math.hypot(px, py), 0, maxPull || 140);
-    if (len < CANCEL_PULL_RADIUS) return null;
+    var rawLen = Math.hypot(px, py);
+    if (rawLen < CANCEL_PULL_RADIUS) return null;
+    var len = R.clamp(rawLen, 0, maxPull || 140);
 
-    var dirX = px / len;
-    var dirY = py / len;
+    var dirX = px / rawLen;
+    var dirY = py / rawLen;
     var tm = targetTmOverride || findPassTarget(origin, dirX, dirY, teammates, prevTargetTm);
     var style = pickAutoPassStyle(origin, dirX, dirY, len, teammates, defenders, tm);
     var launch = computePassLaunch(dx, dy, style.id, maxPull);

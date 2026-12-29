@@ -475,7 +475,7 @@
 
       var sidestepW = 44 + dribQ * 16;
       var tgtX = R.clamp(runner.x + dir * sidestepW, 42, R.W - 42);
-      var tgtY = R.clamp(runner.y - (42 + spdQ * 10), R.HOOP_Y + 32, 206);
+      var tgtY = R.clamp(runner.y - (42 + spdQ * 10), R.HOOP_Y + 32, R.COURT_BOTTOM - 40);
       var dx = tgtX - runner.x;
       var dy = tgtY - runner.y;
       var len = Math.max(1, Math.hypot(dx, dy));
@@ -772,7 +772,7 @@
             var euroStepDt = aimingShot ? dt * 0.35 : dt;
             runner.euroTimer -= euroStepDt;
             runner.x = R.clamp(runner.x + runner.vx * euroStepDt, 30, R.W - 30);
-            runner.y = R.clamp(runner.y + runner.vy * euroStepDt, R.HOOP_Y + 22, R.HALFCOURT_Y - 20);
+            runner.y = R.clamp(runner.y + runner.vy * euroStepDt, R.HOOP_Y + 22, R.COURT_BOTTOM - 20);
           } else {
             var toHoopX = R.HOOP_X - runner.x;
             var toHoopY = (R.HOOP_Y + 12) - runner.y;
@@ -1222,9 +1222,9 @@
             }
           }
 
-          // Backboard collision
+          // Backboard collision (shots only)
           var crossedFrontToBack = prevY >= R.BACKBOARD_Y && ball.y < R.BACKBOARD_Y && ball.vy < 0;
-          if (crossedFrontToBack) {
+          if (ball.intent !== 'pass' && crossedFrontToBack) {
             var frac = (R.BACKBOARD_Y - prevY) / (ball.y - prevY);
             var hitX = prevX + (ball.x - prevX) * frac;
             var hitZ = prevZ + (ball.z - prevZ) * frac;
@@ -1247,8 +1247,8 @@
             }
           }
 
-          // Rim & Swish cylinder
-          if (!ball.scored && prevZ >= R.RIM_Z && ball.z < R.RIM_Z && ball.vz < 0) {
+          // Rim & Swish cylinder (shots only)
+          if (ball.intent !== 'pass' && !ball.scored && prevZ >= R.RIM_Z && ball.z < R.RIM_Z && ball.vz < 0) {
             var rFrac = (R.RIM_Z - prevZ) / (ball.z - prevZ);
             var rx = prevX + (ball.x - prevX) * rFrac;
             var ry = prevY + (ball.y - prevY) * rFrac;
@@ -1302,7 +1302,7 @@
             }
           }
 
-          if (ball.z <= 0) {
+          if (ball.intent !== 'pass' && ball.z <= 0) {
             ball.z = 0;
             ball.vz = Math.abs(ball.vz) * 0.5;
             ball.vx *= 0.78; ball.vy *= 0.78;
@@ -1326,15 +1326,22 @@
           }
 
           if (!ball.scored && !env.isFinished() && (ball.x < -12 || ball.x > R.W + 12 || ball.y < -15 || ball.y > R.H + 15 || ball.flightTime > 2.8)) {
-            beginLoose('missed_shot', {
+            var isPassOut = ball.intent === 'pass';
+            beginLoose(isPassOut ? 'deflected_pass' : 'missed_shot', {
               x: R.clamp(ball.x, 34, R.W - 34),
               y: R.clamp(ball.y, R.HOOP_Y + 26, R.H - 34),
               z: 0, vx: 0, vy: 10, vz: 0
             }, {
               success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
-              steal: 0, rebound: 0, drive: 0, shotAttempt: true, shotIs3: ball.shotIs3, ratingDelta: -0.42,
-              commentary: 'Finalização demasiado longa em transição!'
-            }, 'FORA!', '#DF2935');
+              steal: 0, rebound: 0, drive: 0,
+              turnover: isPassOut,
+              shotAttempt: !isPassOut,
+              shotIs3: isPassOut ? false : ball.shotIs3,
+              ratingDelta: -0.42,
+              commentary: isPassOut
+                ? 'Passe demasiado longo em transição! A bola saiu fora!'
+                : 'Finalização demasiado longa em transição!'
+            }, isPassOut ? 'PASSE FORA!' : 'FORA!', '#DF2935');
             return;
           }
         }

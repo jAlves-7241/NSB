@@ -1416,6 +1416,8 @@
             if (made3) this.stats.att3 += 1;
           } else if (kmResult.turnover || kmResult.foulType === 'offensive_foul') {
             this.stats.turnovers += 1;
+          } else if (kmResult.buzzerExpired) {
+            // Buzzer expired before shot release: period ended without a live FGA
           } else if (kmResult.shotAttempt || mType === 'shoot2' || mType === 'shoot3' || mType === 'open_3' || mType === 'open_layup' || mType === 'fastbreak') {
             this.stats.fga += 1;
             if (kmResult.shotIs3 || mType === 'shoot3' || mType === 'open_3') this.stats.att3 += 1;

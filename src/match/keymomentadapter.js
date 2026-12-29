@@ -161,6 +161,7 @@
       }
 
       var rafId = null;
+      var finishTimer = null;
       var destroyed = false;
       var finished = false;
       var lastTs = null;
@@ -198,7 +199,7 @@
       function finishMoment(result, banner, bColor) {
         if (finished || destroyed) return;
         if (overlayEl && overlayEl.classList) overlayEl.classList.remove('km-shotclock-urgent');
-        if (scCfg && ballReleased && result && result.success && (scExpired || (scIsBuzzer && scRemaining <= 1.2))) {
+        if (scCfg && scIsBuzzer && ballReleased && result && result.success && (scExpired || scRemaining <= 1.2)) {
           result.buzzerBeater = true;
           if (typeof result.ratingDelta === 'number') result.ratingDelta += 0.35;
           banner = '🚨 BUZZER BEATER!!';
@@ -217,7 +218,9 @@
           else NSB.core.audio.miss();
         }
 
-        setTimeout(function () {
+        finishTimer = setTimeout(function () {
+          finishTimer = null;
+          if (destroyed) return;
           cleanup();
           onComplete(result);
         }, result.triggersFastbreak ? 900 : 1150);
@@ -299,7 +302,7 @@
       function drawShotClock(ts) {
         if (!scCfg || scRemaining === null) return;
         var x = R.W - 62;
-        var y = 8;
+        var y = 31;
         var w = 52;
         var h = 22;
         var urgent = scExpired || scRemaining <= 2.5;
@@ -400,6 +403,10 @@
       function cleanup() {
         destroyed = true;
         if (rafId) cancelAnimationFrame(rafId);
+        if (finishTimer) {
+          clearTimeout(finishTimer);
+          finishTimer = null;
+        }
         if (thumbPad) thumbPad.classList.remove('active', 'cue-steal', 'cue-contest', 'cue-stumble');
         if (modeHandler && typeof modeHandler.destroy === 'function') {
           modeHandler.destroy();

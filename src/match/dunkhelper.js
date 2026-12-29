@@ -698,29 +698,35 @@
               : DUNK_BANNERS[Math.floor(Math.random() * DUNK_BANNERS.length)]);
             var baseDelta = typeof opts.ratingDelta === 'number' ? opts.ratingDelta : 0.98;
             if (isPoster) baseDelta += posterAndOne ? 0.34 : 0.22;
+            var dunkRes = {
+              success: true,
+              quality: 'perfect',
+              points: pts,
+              made2: 1,
+              made3: 0,
+              assist: 0,
+              steal: 0,
+              rebound: 0,
+              drive: typeof opts.drive === 'number' ? opts.drive : 1,
+              dunk: true,
+              posterDunk: isPoster,
+              shotAttempt: true,
+              ratingDelta: baseDelta,
+              commentary: isPoster
+                ? (posterAndOne
+                  ? 'POSTER MONSTRUOSO + FALTA (AND-ONE)!! Afundaste por cima do defesa e ainda convertes o lance livre! (+3 PTS)'
+                  : 'BOOOOM!! POSTER DUNK NA CARA DO DEFESA!! Esmagaste o aro com contacto total! (+2 PTS)')
+                : (opts.commentary || 'BOOOOM!! AFUNDANÇO EXPLOSIVO NO ARO!! O pavilhão vem abaixo! (+2 PTS)')
+            };
+            if (posterAndOne) {
+              dunkRes.andOne = true;
+              dunkRes.fta = 1;
+              dunkRes.ftm = 1;
+            }
             onComplete({
               banner: banner,
               color: '#F6AE2D',
-              result: {
-                success: true,
-                quality: 'perfect',
-                points: pts,
-                made2: 1,
-                made3: 0,
-                assist: 0,
-                steal: 0,
-                rebound: 0,
-                drive: typeof opts.drive === 'number' ? opts.drive : 1,
-                dunk: true,
-                posterDunk: isPoster,
-                shotAttempt: true,
-                ratingDelta: baseDelta,
-                commentary: isPoster
-                  ? (posterAndOne
-                    ? 'POSTER MONSTRUOSO + FALTA (AND-ONE)!! Afundaste por cima do defesa e ainda convertes o lance livre! (+3 PTS)'
-                    : 'BOOOOM!! POSTER DUNK NA CARA DO DEFESA!! Esmagaste o aro com contacto total! (+2 PTS)')
-                  : (opts.commentary || 'BOOOOM!! AFUNDANÇO EXPLOSIVO NO ARO!! O pavilhão vem abaixo! (+2 PTS)')
-              }
+              result: dunkRes
             });
           } else {
             onComplete({

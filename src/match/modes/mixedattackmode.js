@@ -552,6 +552,10 @@
       }
       if (typeof scramble.x === 'number') { ball.x = scramble.x; ball.y = scramble.y; ball.z = Math.max(0, scramble.z); }
       if (typeof scramble.vx === 'number') { ball.vx = scramble.vx; ball.vy = scramble.vy; ball.vz = scramble.vz; }
+      if (!scramble.squeaked) {
+        scramble.squeaked = true;
+        if (audio && typeof audio.squeak === 'function') audio.squeak();
+      }
       ball.flying = false;
       ball.scored = false;
       env.setStatus(statusText || 'Bola solta! Disputa o ressalto...');
@@ -622,7 +626,15 @@
         if (audio && audio.bounce) audio.bounce();
       }
       scramble.x = R.clamp(scramble.x, 12, R.W - 12);
-      scramble.y = R.clamp(scramble.y, 18, R.HALFCOURT_Y - 8);
+      scramble.y = R.clamp(scramble.y, R.BASELINE_Y + 4, R.HALFCOURT_Y - 8);
+      if (looseBall && typeof looseBall.predictLanding === 'function' && scramble.z > 12 && scramble.vz !== 0) {
+        var landing = looseBall.predictLanding(scramble);
+        scramble.targetX = landing.x;
+        scramble.targetY = landing.y;
+      } else {
+        scramble.targetX = R.clamp(scramble.x, 26, R.W - 26);
+        scramble.targetY = R.clamp(scramble.y, R.BASELINE_Y + 14, R.HALFCOURT_Y - 12);
+      }
 
       ball.x = scramble.x;
       ball.y = scramble.y;
@@ -941,9 +953,9 @@
             }
           }
 
-          // 3. Glass Backboard Collision (shots)
+          // 3. Glass Backboard Collision (shots only)
           var crossedF2B = prevY >= R.BACKBOARD_Y && ball.y < R.BACKBOARD_Y && ball.vy < 0;
-          if (crossedF2B) {
+          if (ball.intent !== 'pass' && crossedF2B) {
             var frac = (R.BACKBOARD_Y - prevY) / (ball.y - prevY);
             var hitX = prevX + (ball.x - prevX) * frac;
             var hitZ = prevZ + (ball.z - prevZ) * frac;
@@ -961,8 +973,8 @@
             }
           }
 
-          // 4. Hoop & Rim Physics (shots)
-          if (!ball.scored && prevZ >= R.RIM_Z && ball.z < R.RIM_Z && ball.vz < 0) {
+          // 4. Hoop & Rim Physics (shots only)
+          if (ball.intent !== 'pass' && !ball.scored && prevZ >= R.RIM_Z && ball.z < R.RIM_Z && ball.vz < 0) {
             var rf = (R.RIM_Z - prevZ) / (ball.z - prevZ);
             var rx = prevX + (ball.x - prevX) * rf;
             var ry = prevY + (ball.y - prevY) * rf;

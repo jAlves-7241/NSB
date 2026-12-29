@@ -123,42 +123,45 @@
     var scramble = NSB.match.looseBall ? NSB.match.looseBall.createScramble() : null;
     var scrambleActive = false;
     var scrambleTimer = 0;
+    var scrambleRecoverTimer = 0;
     var scrambleDuration = 0.65;
     var pendingOutcome = null;
 
+    function hasLooseBallUpdater() {
+      return Boolean(looseBall && scramble && typeof looseBall.updateScramble === 'function');
+    }
+
     function updateLooseBallScramble(dt) {
-      if (!looseBall || !scramble || typeof looseBall.updateScramble !== 'function') return;
+      if (!hasLooseBallUpdater()) return;
       var actors = [];
       teammates.forEach(function (tm) { actors.push({ ref: tm, team: 'off', speed: 98 }); });
       passDefs.forEach(function (d) { actors.push({ ref: d, team: 'def', speed: 106, useCurXY: true }); });
       looseBall.updateScramble(scramble, pBall, actors, dt, { audio: audio, particles: env.particles });
     }
 
-    function isScrambleRecovered() {
-      if (!scramble) return false;
-      if (scramble.secured || scramble.securedBy || scramble.recovered || scramble.recoveredBy || scramble.resolved || scramble.done) return true;
-      if (looseBall && typeof looseBall.isSecured === 'function' && looseBall.isSecured(scramble)) return true;
-      if (looseBall && typeof looseBall.hasSecured === 'function' && looseBall.hasSecured(scramble)) return true;
-      var nearBall = false;
-      teammates.forEach(function (tm) {
-        if (!nearBall && R.dist(tm.x, tm.y, pBall.x, pBall.y) < 14) nearBall = true;
-      });
-      passDefs.forEach(function (d) {
-        if (!nearBall && R.dist(d.curX, d.curY, pBall.x, pBall.y) < 14) nearBall = true;
-      });
-      return nearBall && pBall.z < 40;
+    function stepLooseBallPhysics(dt) {
+      if (scramble && scramble.recovered) return;
+      pBall.x = R.clamp(pBall.x + pBall.vx * dt, 14, R.W - 14);
+      pBall.y = R.clamp(pBall.y + pBall.vy * dt, R.BASELINE_Y + 8, (R.COURT_BOTTOM || R.H) - 18);
+      pBall.vz -= R.GRAVITY * dt;
+      pBall.z += pBall.vz * dt;
+      if (pBall.z <= 0) {
+        pBall.z = 0;
+        if (pBall.vz < -16) {
+          pBall.vz = Math.abs(pBall.vz) * 0.48;
+          if (audio) audio.bounce();
+        } else {
+          pBall.vz = 0;
+        }
+        pBall.vx *= 0.78;
+        pBall.vy *= 0.78;
+      }
+      pBall.spin += dt * 8;
     }
 
     function steerTeammateToLooseBall(tm, dt) {
       var tx = pBall.x + (tm.scatterX || 0);
       var ty = pBall.y + (tm.scatterY || 0);
-      if (looseBall && scramble && typeof looseBall.getChaseTarget === 'function') {
-        var chase = looseBall.getChaseTarget(scramble, tm, pBall);
-        if (chase && typeof chase.x === 'number' && typeof chase.y === 'number') {
-          tx = chase.x;
-          ty = chase.y;
-        }
-      }
       var dx = tx - tm.x;
       var dy = ty - tm.y;
       var d = Math.hypot(dx, dy);
@@ -174,13 +177,6 @@
     function steerDefenderToLooseBall(d, dt) {
       var tx = pBall.x + (d.scatterX || 0);
       var ty = pBall.y + (d.scatterY || 0);
-      if (looseBall && scramble && typeof looseBall.getChaseTarget === 'function') {
-        var chase = looseBall.getChaseTarget(scramble, d, pBall);
-        if (chase && typeof chase.x === 'number' && typeof chase.y === 'number') {
-          tx = chase.x;
-          ty = chase.y;
-        }
-      }
       var dx = tx - d.curX;
       var dy = ty - d.curY;
       var dist = Math.hypot(dx, dy);
@@ -198,6 +194,7 @@
       pendingOutcome = { result: outcome, banner: banner, color: color };
       scrambleActive = true;
       scrambleTimer = 0;
+      scrambleRecoverTimer = 0;
       pBall.flying = true;
       pBall.vx = -pBall.vx * 0.35 + (Math.random() - 0.5) * 60;
       pBall.vy = pBall.vy * 0.25 + 45;
@@ -265,14 +262,10 @@
 
         passDefs.forEach(function (d) {
           if (d.jumpZ > 0) d.jumpZ = Math.max(0, d.jumpZ - dt * 36);
-          if (!assistSeq) {
-            if (scrambleActive) {
-              steerDefenderToLooseBall(d, dt);
-            } else {
-              d.phase += dt * d.speed;
-              d.curX = d.x + Math.sin(d.phase) * d.amp * (d.dir || 1);
-              d.curY = d.y;
-            }
+          if (!assistSeq && !scrambleActive) {
+            d.phase += dt * d.speed;
+            d.curX = d.x + Math.sin(d.phase) * d.amp * (d.dir || 1);
+            d.curY = d.y;
           }
         });
 
@@ -284,17 +277,27 @@
 
         if (scrambleActive) {
           scrambleTimer += dt;
-          updateLooseBallScramble(dt);
-          var recovered = scrambleTimer >= 0.12 && isScrambleRecovered();
-          if (scrambleTimer >= scrambleDuration || recovered) {
+          stepLooseBallPhysics(dt);
+          if (hasLooseBallUpdater()) {
+            updateLooseBallScramble(dt);
+          } else {
+            teammates.forEach(function (tm) { steerTeammateToLooseBall(tm, dt); });
+            passDefs.forEach(function (d) { steerDefenderToLooseBall(d, dt); });
+          }
+          var ringFadeDone = true;
+          if (scramble && scramble.recovered) {
+            scrambleRecoverTimer += dt;
+            ringFadeDone = !scramble.grabRing || scramble.grabRing.life <= 0 || scrambleRecoverTimer >= 0.35;
+          }
+          if ((scramble && scramble.recovered && ringFadeDone) || scrambleTimer >= scrambleDuration) {
             scrambleActive = false;
             if (pendingOutcome) {
               var finishedOutcome = pendingOutcome;
               pendingOutcome = null;
               if (!env.isFinished()) env.finish(finishedOutcome.result, finishedOutcome.banner, finishedOutcome.color);
             }
-            return;
           }
+          return;
         }
 
         teammates.forEach(function (tm) {
