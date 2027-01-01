@@ -19,6 +19,8 @@
     var passSkill = env.skills.passing;
 
     var sp = env.situationParams || {};
+    var cl = sp.customLayout || env.customLayout || null;
+    function allowAct(k) { return !env.isActionAllowed || env.isActionAllowed(k); }
     var passVariant = sp.passVariant || 'passing';
     var defSpdMult = sp.defSpeedMult || 1.0;
     var passDefsCount = typeof sp.passDefsCount === 'number' ? sp.passDefsCount : 2;
@@ -51,37 +53,58 @@
       };
     }
 
-    if (passVariant === 'hi_lo') {
+    if (cl && cl.player && typeof cl.player.x === 'number' && typeof cl.player.y === 'number') {
+      passer = {
+        x: R.clamp(cl.player.x, 20, R.W - 20),
+        y: R.clamp(cl.player.y, R.BASELINE_Y + 16, R.COURT_BOTTOM - 20)
+      };
+      teammates = (cl.offense || []).map(function (o, idx) {
+        var tm = makeTeammate(o.id || ('off_' + idx), o.label || (o.alley ? '★' : ('C' + (idx + 1))),
+          R.clamp(o.x, 20, R.W - 20), R.clamp(o.y, R.BASELINE_Y + 16, R.HALFCOURT_Y - 14),
+          0, 0, 20, 20, Boolean(o.alley));
+        if (R.attachScript) R.attachScript(tm, o);
+        return tm;
+      });
+      passDefs = (cl.defense || []).map(function (d, idx) {
+        var df = makeDefender(
+          R.clamp(d.x, 20, R.W - 20), R.clamp(d.y, R.BASELINE_Y + 16, R.HALFCOURT_Y - 14),
+          idx * 1.4, 18, 1.8, 1, 0, 0
+        );
+        df.label = d.label || 'DEF';
+        if (R.attachScript) R.attachScript(df, d);
+        return df;
+      });
+    } else if (passVariant === 'hi_lo') {
       // 3v3 Hi-Lo interior entry: high-post passer, sealing big man, weakside cutter & wing.
-      passer = { x: 170, y: 224 };
+      passer = { x: 170, y: 228 };
       teammates = [
-        makeTeammate('hi_lo_big', '★', 170, 114, 10, 2, 16, 14, true),
-        makeTeammate('hi_lo_cutter', 'C1', 82, 136, 24, -12, 32, 30, false),
-        makeTeammate('hi_lo_wing', '3PT', 48, 186, 8, 5, 25, 18, false)
+        makeTeammate('hi_lo_big', '★', 170, 102, 10, 2, 16, 8, true),
+        makeTeammate('hi_lo_cutter', 'C1', 80, 126, 22, -10, 28, 20, false),
+        makeTeammate('hi_lo_wing', '3PT', 36, 198, 6, 4, 14, 14, false)
       ];
       passDefs = [
-        makeDefender(170, 146, 0.6, 15, 2.0, 1, 0, 0),
-        makeDefender(118, 160, 2.2, 24, 1.85, 1, 6, 2),
-        makeDefender(76, 174, 4.0, 18, 1.7, 1, -5, 3)
+        makeDefender(170, 148, 0.6, 15, 2.0, 1, 0, 0),
+        makeDefender(122, 164, 2.2, 20, 1.85, 1, 6, 2),
+        makeDefender(98, 202, 4.0, 14, 1.7, 1, -5, 3)
       ];
     } else if (passVariant === 'skip_zone') {
       // 4v4 skip pass vs shifting 2-3 zone: strongside wing passer, weakside 3PT/wing/corner + dunker spot.
       var leftSide = Math.random() < 0.5;
       var sideDir = leftSide ? 1 : -1;
       var courtMirror = function (x) { return leftSide ? x : R.W - x; };
-      passer = { x: leftSide ? 56 : 284, y: 198 };
+      passer = { x: leftSide ? 56 : 284, y: 202 };
       teammates = [
         makeTeammate('zone_corner', '3PT', courtMirror(306), 82, 4 * sideDir, 3, 12, 10, false),
-        makeTeammate('zone_wing', 'C1', courtMirror(272), 166, -18 * sideDir, -8, 26, 26, false),
-        makeTeammate('zone_dunker', '★', courtMirror(170), 108, 10 * sideDir, -6, 18, 16, true)
+        makeTeammate('zone_wing', 'C1', courtMirror(274), 168, -16 * sideDir, -6, 22, 22, false),
+        makeTeammate('zone_dunker', '★', courtMirror(170), 92, 10 * sideDir, -4, 16, 8, true)
       ];
       var pair1Speed = 1.9;
       var pair2Speed = 1.6;
       passDefs = [
-        makeDefender(courtMirror(112), 196, 0.4, 22, pair1Speed, sideDir, 8, 0),
-        makeDefender(courtMirror(192), 190, 0.4, 22, pair1Speed, sideDir, -8, 0),
-        makeDefender(courtMirror(104), 134, 2.5, 18, pair2Speed, sideDir, 6, 2),
-        makeDefender(courtMirror(198), 124, 2.5, 18, pair2Speed, sideDir, -6, 2)
+        makeDefender(courtMirror(112), 196, 0.4, 20, pair1Speed, sideDir, 8, 0),
+        makeDefender(courtMirror(194), 190, 0.4, 20, pair1Speed, sideDir, -8, 0),
+        makeDefender(courtMirror(104), 136, 2.5, 16, pair2Speed, sideDir, 6, 2),
+        makeDefender(courtMirror(202), 132, 2.5, 16, pair2Speed, sideDir, -6, 2)
       ];
     } else {
       var origins = [
@@ -141,8 +164,8 @@
 
     function stepLooseBallPhysics(dt) {
       if (scramble && scramble.recovered) return;
-      pBall.x = R.clamp(pBall.x + pBall.vx * dt, 14, R.W - 14);
-      pBall.y = R.clamp(pBall.y + pBall.vy * dt, R.BASELINE_Y + 8, (R.COURT_BOTTOM || R.H) - 18);
+      pBall.x += pBall.vx * dt;
+      pBall.y += pBall.vy * dt;
       pBall.vz -= R.GRAVITY * dt;
       pBall.z += pBall.vz * dt;
       if (pBall.z <= 0) {
@@ -153,10 +176,17 @@
         } else {
           pBall.vz = 0;
         }
-        pBall.vx *= 0.78;
-        pBall.vy *= 0.78;
+        pBall.vx *= 0.88;
+        pBall.vy *= 0.88;
       }
       pBall.spin += dt * 8;
+      var lbOob = R.getOutOfBounds ? R.getOutOfBounds(pBall) : null;
+      if (lbOob && pendingOutcome && !env.isFinished()) {
+        scrambleActive = false;
+        var outP = pendingOutcome;
+        pendingOutcome = null;
+        env.finish(outP.result, 'BOLA FORA!', '#DF2935');
+      }
     }
 
     function steerTeammateToLooseBall(tm, dt) {
@@ -209,6 +239,22 @@
       if (env.triggerShake) env.triggerShake(3.2, 0.14);
     }
 
+    var passScheme = sp.defenseScheme || (cl && cl.defenseScheme) || (sp.passVariant === 'skip_zone' ? 'zone_2_3' : 'man_to_man');
+    var passDefAI = (NSB.match.defenseAI && typeof NSB.match.defenseAI.createTeamDefense === 'function')
+      ? NSB.match.defenseAI.createTeamDefense({
+        R: R,
+        scheme: passScheme,
+        screenCoverage: sp.screenCoverage || (cl && cl.screenCoverage) || 'auto',
+        helpPolicy: sp.helpPolicy || (cl && cl.helpPolicy) || 'auto',
+        oppRating: env.oppRating,
+        defSpeedMult: sp.defSpeedMult || 1.0,
+        helpSpeedMult: sp.defSpeedMult || 1.0,
+        playerSkills: env.skills,
+        hotHand: Boolean(env.hotHand),
+        mode: 'passing'
+      })
+      : null;
+
     env.setStatus('Passe automático: arrasta na direção do corte! Volta ao início para cancelar.');
 
     var activePointerId = null;
@@ -243,6 +289,7 @@
       previewLaunch = null;
       if (env.setPadCue) env.setPadCue('idle', '');
       if (PH.isCancelZone(dx, dy, moved)) return;
+      if (!allowAct('pass')) return;
       var l = PH.computeAutoPassLaunch(passer, dx, dy, teammates, passDefs, 140, null, prevTm);
       if (!l) return;
       env.markBallReleased && env.markBallReleased();
@@ -268,14 +315,58 @@
         if (netRipple > 0) netRipple = Math.max(0, netRipple - dt * 1.4);
         PH.updateRings(bounceRings, dt);
 
+        var pEvs = {
+          aiming: Boolean(pDrag.active && pDrag.movedDist >= 6),
+          released: Boolean(pBall.flying),
+          dribbled: false,
+          driving: false,
+          player: passer
+        };
+
+        var handledPassDefs = false;
         passDefs.forEach(function (d) {
           if (d.jumpZ > 0) d.jumpZ = Math.max(0, d.jumpZ - dt * 36);
-          if (!assistSeq && !scrambleActive) {
-            d.phase += dt * d.speed;
-            d.curX = d.x + Math.sin(d.phase) * d.amp * (d.dir || 1);
-            d.curY = d.y;
-          }
         });
+        if (!assistSeq && !scrambleActive && passDefAI && passDefs.length > 0) {
+          var pDefRoster = passDefs.map(function (d, idx) {
+            return { id: 'p_def_' + idx, ref: d, role: 'roam', useCurXY: true, r: 10.5 };
+          });
+          var pOffRoster = [{ id: 'p_passer', ref: passer, role: 'ballhandler', isBallHandler: true, r: 12 }];
+          teammates.forEach(function (tm, idx) {
+            pOffRoster.push({
+              id: 'p_tm_' + idx,
+              ref: tm,
+              role: tm.label === '3PT' ? 'spacer' : 'cutter',
+              isBallHandler: false,
+              r: 11.5
+            });
+          });
+          passDefAI.update(dt, {
+            defenders: pDefRoster,
+            offense: pOffRoster,
+            ball: pBall,
+            isDriving: false,
+            isAiming: Boolean(pDrag.active && pDrag.movedDist >= 6),
+            scriptEvents: pEvs,
+            minX: 20,
+            maxX: R.W - 20,
+            minY: R.BASELINE_Y + 16,
+            maxY: R.HALFCOURT_Y - 12
+          });
+          handledPassDefs = true;
+        }
+        if (!handledPassDefs) {
+          passDefs.forEach(function (d) {
+            if (!assistSeq && !scrambleActive) {
+              if (d._script && R.stepScriptedActor && R.stepScriptedActor(d, dt, { useCurXY: true, minY: R.BASELINE_Y + 16, maxY: R.HALFCOURT_Y - 12, events: pEvs })) {
+                return;
+              }
+              d.phase += dt * d.speed;
+              d.curX = d.x + Math.sin(d.phase) * d.amp * (d.dir || 1);
+              d.curY = d.y;
+            }
+          });
+        }
 
         // If teammate already caught the pass -> run live Catch-and-Finish Sequence!
         if (assistSeq) {
@@ -308,9 +399,21 @@
           return;
         }
 
+        var pursuedTm = (pBall.flying && !scrambleActive && PH && PH.updateTeammatePursuit)
+          ? PH.updateTeammatePursuit(teammates, pBall, dt, {
+            allowShoot: false,
+            minY: R.BASELINE_Y + 14,
+            maxY: R.HALFCOURT_Y - 12
+          })
+          : null;
+
         teammates.forEach(function (tm) {
           if (scrambleActive) {
             steerTeammateToLooseBall(tm, dt);
+            return;
+          }
+          if (tm === pursuedTm) return;
+          if (tm._script && R.stepScriptedActor && R.stepScriptedActor(tm, dt, { minY: R.BASELINE_Y + 14, maxY: R.HALFCOURT_Y - 12, events: pEvs })) {
             return;
           }
           tm.x += tm.vx * dt;
@@ -321,6 +424,16 @@
           else if (tm.y > tm.maxY) { tm.y = tm.maxY; tm.vy = -Math.abs(tm.vy); }
         });
 
+        if (R.resolvePlayerSpacing) {
+          var pActors = [{ ref: passer, r: 12, pinned: true }];
+          teammates.forEach(function (tm) { pActors.push({ ref: tm, r: 11.5, pinned: false }); });
+          passDefs.forEach(function (d) { pActors.push({ ref: d, r: 10.5, pinned: false, useCurXY: true }); });
+          R.resolvePlayerSpacing(pActors, {
+            passes: 2, pad: 2.2, minDist: 24.5,
+            minX: 20, maxX: R.W - 20, minY: R.BASELINE_Y + 18, maxY: R.HALFCOURT_Y - 12
+          });
+        }
+
         if (pBall.flying && !env.isFinished()) {
           var spin = env.getSpin();
           pBall.t += dt;
@@ -329,14 +442,25 @@
           pBall.y += pBall.vy * dt;
           pBall.vz -= R.GRAVITY * pBall.gravityMult * dt;
           pBall.z += pBall.vz * dt;
+          pBall.peakZ = Math.max(pBall.peakZ || 0, pBall.z);
           pBall.spin += dt * 13;
 
           trail.push({ x: pBall.x, y: R.projectY(pBall.y, Math.max(0, pBall.z)), life: 1.0 });
           if (trail.length > 12) trail.shift();
 
-          // Real Bounce Pass floor bounce!
+          // Real Bounce Pass floor bounce + out-of-bounds floor touch!
           if (pBall.z <= 0) {
             pBall.z = 0;
+            var pFloorOob = R.getOutOfBounds ? R.getOutOfBounds(pBall) : null;
+            if (pFloorOob && !env.isFinished()) {
+              pBall.flying = false;
+              env.finish({
+                success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
+                steal: 0, rebound: 0, drive: 0, turnover: true, ratingDelta: -0.40,
+                commentary: 'Passe fora pela ' + pFloorOob.label + '!'
+              }, 'PASSE FORA!', '#DF2935');
+              return;
+            }
             if (pBall.canBounce && !pBall.hasBounced) {
               pBall.hasBounced = true;
               pBall.vz = Math.abs(pBall.vz) * 0.85 + 65;
@@ -348,7 +472,21 @@
               pBall.vy *= 0.72;
               if (pBall.vz < 14) pBall.vz = 0;
             } else {
-              pBall.vz = 0;
+              if (pBall.vz < -18) {
+                pBall.vz = Math.abs(pBall.vz) * 0.42;
+                if (audio) audio.bounce();
+              } else {
+                pBall.vz = 0;
+              }
+              pBall.vx *= 0.96;
+              pBall.vy *= 0.96;
+              if (Math.hypot(pBall.vx, pBall.vy) < 18 && pBall.t > 0.35) {
+                startDeflectionScramble({
+                  success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
+                  steal: 0, rebound: 0, drive: 0, turnover: true, ratingDelta: -0.40,
+                  commentary: 'Passe curto sem recetor! A bola ficou solta no campo.'
+                }, 'PERDA DE BOLA!', '#DF2935');
+              }
             }
           }
 
@@ -372,40 +510,48 @@
           }
 
           if (!scrambleActive) {
-            // Teammate catch -> trigger real animated Finish Sequence!
+            // Unified outcome-driven teammate catch -> respects onReceive (shoot / drive_dunk / drive_layup / alley_oop)!
             var catchR = 21 + (passSkill / 99) * 10 * env.energyFactor + catchBonus;
-            for (var j = 0; j < teammates.length; j++) {
-              var tm = teammates[j];
-              if (R.dist(pBall.x, pBall.y, tm.x, tm.y) <= catchR && pBall.z < 68) {
-                pBall.flying = false;
-                var isTrueAlley = Boolean(tm.alley && (pBall.styleId === 'lob' || (!pBall.hasBounced && pBall.z >= 26)));
-                var isBounce = pBall.hasBounced;
-                R.spawnBurst(env.particles, tm.x, R.projectY(tm.y, pBall.z), isTrueAlley ? '#F6AE2D' : '#2EAD4B', 14);
-                env.setStatus(isTrueAlley ? '🔥 NO AR PARA O ALLEY-OOP!!' : 'Colega recebeu! A finalizar...');
+            var pCatch = PH.tryTeammateCatch
+              ? PH.tryTeammateCatch(teammates, pBall, { origin: passer, allowShoot: false, catchR: catchR })
+              : null;
+            if (pCatch) {
+              pBall.flying = false;
+              var tm = pCatch.teammate;
+              var plan = pCatch.plan;
+              var isBounce = pBall.hasBounced;
+              R.spawnBurst(env.particles, tm.x, R.projectY(tm.y, pBall.z), (plan.kind === 'alley_oop' || plan.kind === 'drive_dunk') ? '#F6AE2D' : '#2EAD4B', 14);
+              env.setStatus(plan.kind === 'alley_oop' ? '🔥 NO AR PARA O ALLEY-OOP!!' : 'Colega recebeu! A finalizar...');
 
-                assistSeq = PH.createAssistSequence({
-                  teammate: tm,
-                  isAlleyOop: isTrueAlley,
-                  isBouncePass: isBounce,
-                  wasDriveKick: false,
-                  audio: audio,
-                  particles: env.particles,
-                  triggerShake: env.triggerShake,
-                  onNetScore: function () { netRipple = 1.0; },
-                  onComplete: function (out) {
-                    env.finish(out.result, out.banner, out.color);
-                  }
-                });
-                return;
-              }
+              assistSeq = PH.createAssistSequence({
+                teammate: tm,
+                plan: plan,
+                catchZ: pBall.z,
+                isAlleyOop: plan.isAlleyOop,
+                isPutback: plan.isPutback,
+                isBouncePass: isBounce,
+                wasDriveKick: false,
+                audio: audio,
+                particles: env.particles,
+                triggerShake: env.triggerShake,
+                onNetScore: function () { netRipple = 1.0; },
+                onComplete: function (out) {
+                  env.finish(out.result, out.banner, out.color);
+                }
+              });
+              return;
             }
 
-            if (pBall.x < 8 || pBall.x > R.W - 8 || pBall.y < R.BASELINE_Y - 6 || pBall.y > R.H - 4 || pBall.t > 2.4) {
-              startDeflectionScramble({
+            var pAirOob = R.getOutOfBounds ? R.getOutOfBounds(pBall) : null;
+            if (pAirOob || pBall.t > 2.6) {
+              pBall.flying = false;
+              var pOobLbl = pAirOob ? pAirOob.label : 'linha final';
+              env.finish({
                 success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
-                steal: 0, rebound: 0, drive: 0, ratingDelta: -0.4,
-                commentary: 'Passe demasiado longo! A bola saiu pela linha final.'
-              }, 'PERDA DE BOLA!', '#DF2935');
+                steal: 0, rebound: 0, drive: 0, turnover: true, ratingDelta: -0.4,
+                commentary: 'Passe demasiado longo! A bola saiu pela ' + pOobLbl + '.'
+              }, 'PASSE FORA!', '#DF2935');
+              return;
             }
           }
         }
@@ -465,7 +611,7 @@
           R.drawPlayerSprite(ctx, tm.x, tm.y, '#2EAD4B', tm.label, 11.5, tm.alley ? '#F6AE2D' : '#86EFAC', null, tm.jumpZ);
         });
         passDefs.forEach(function (d) {
-          R.drawPlayerSprite(ctx, d.curX, d.curY, '#DF2935', 'DEF', 10.5, null, null, d.jumpZ);
+          R.drawPlayerSprite(ctx, d.curX, d.curY, '#DF2935', d.label || 'DEF', 10.5, null, null, d.jumpZ);
         });
         R.drawPlayerSprite(ctx, passer.x, passer.y, '#F26419', 'TU', 12, '#F6AE2D', -Math.PI / 2);
 

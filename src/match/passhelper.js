@@ -192,7 +192,10 @@
 
     var distTmHoop = tm ? R.dist(tm.x, tm.y, R.HOOP_X, R.HOOP_Y) : 999;
 
-    // 1. Alley-Oop / Lob: cutting ★ teammate near rim, or double-team blocking the pass lane
+    // 1. Alley-Oop / Lob: cutting ★ teammate near rim, explicit alley_oop receiver, or double-team blocking the pass lane
+    if (tm && tm.onReceive === 'alley_oop' && distTmHoop < 155) {
+      return PASS_STYLES.lob;
+    }
     if (tm && tm.alley && distTmHoop < 135 && (blockCount >= 1 || segLen > 88)) {
       return PASS_STYLES.lob;
     }
@@ -331,38 +334,325 @@
     if (trail.length > 16) trail.shift();
   }
 
-  function classifyCatch(tm, ball) {
+  function resolveReceivePlan(tm, ball, opts) {
     var R = NSB.match.renderer;
+    opts = opts || {};
     var dHoop = R.dist(tm.x, tm.y, R.HOOP_X, R.HOOP_Y);
-    var isHighLob = ball.styleId === 'lob' || (!ball.hasBounced && ((ball.peakZ || 0) >= 32 || (ball.z || 0) >= 26));
-    if (tm.alley && isHighLob && dHoop < 125) {
-      return { kind: 'alley_oop', points: 2 };
-    }
+    var pref = (tm && tm.onReceive) || 'auto';
+    var catchZ = typeof opts.catchZ === 'number' ? opts.catchZ : (ball ? (ball.z || 0) : 16);
+    var hasBounced = Boolean(opts.isBouncePass || (ball && ball.hasBounced));
+    var isPutback = Boolean(opts.isPutback || (ball && ((ball.rimHits || 0) > 0 || ball.banked)));
+    var isAerial = !hasBounced && (catchZ >= 22 || Boolean(opts.isAlleyOop) || (ball && (ball.styleId === 'lob' || (ball.peakZ || 0) >= 34)));
     var isThree = (typeof R.isBehindThreePointLine === 'function')
       ? R.isBehindThreePointLine(tm.x, tm.y)
       : (dHoop >= 140);
-    if (isThree) {
-      return { kind: 'catch_and_shoot', points: 3 };
+
+    if (pref === 'shoot') {
+      return { kind: 'catch_and_shoot', points: isThree ? 3 : 2, isAlleyOop: false, isPutback: false };
     }
-    if (dHoop >= 112) {
-      return { kind: 'catch_and_shoot', points: 2 };
+    if (pref === 'drive_dunk') {
+      if (isAerial && dHoop < 92) {
+        return { kind: 'alley_oop', points: 2, isAlleyOop: true, isPutback: isPutback };
+      }
+      return { kind: 'drive_dunk', points: 2, isAlleyOop: false, isPutback: isPutback };
     }
-    return { kind: 'layup', points: 2 };
+    if (pref === 'drive_layup') {
+      return { kind: 'layup', points: 2, isAlleyOop: false, isPutback: false };
+    }
+    if (pref === 'alley_oop') {
+      if (isAerial && dHoop < 128) {
+        return { kind: 'alley_oop', points: 2, isAlleyOop: true, isPutback: isPutback };
+      }
+      // Received off-position or low -> keep driving smoothly to the basket to dunk!
+      return { kind: 'drive_dunk', points: 2, isAlleyOop: false, isPutback: isPutback };
+    }
+
+    // 'auto' — outcome-driven default (compatible with all stock plays + smart off-target lob grabs!)
+    if (opts.isAlleyOop && dHoop < 130) {
+      return { kind: 'alley_oop', points: 2, isAlleyOop: true, isPutback: isPutback };
+    }
+    if (isAerial && dHoop < 125 && (tm.alley || dHoop < 90 || isPutback)) {
+      return { kind: 'alley_oop', points: 2, isAlleyOop: true, isPutback: isPutback };
+    }
+    if (dHoop < 112) {
+      return { kind: tm.alley ? 'drive_dunk' : 'layup', points: 2, isAlleyOop: false, isPutback: isPutback };
+    }
+    return { kind: 'catch_and_shoot', points: isThree ? 3 : 2, isAlleyOop: false, isPutback: false };
+  }
+
+  function classifyCatch(tm, ball) {
+    var plan = resolveReceivePlan(tm, ball, {});
+    return { kind: plan.kind, points: plan.points };
+  }
+
+  function predictRimCrossing(ball, gravityMult) {
+    var R = NSB.match.renderer;
+    var g = R.GRAVITY * (typeof gravityMult === 'number' && gravityMult > 0 ? gravityMult : (ball.gravityMult || 1.0));
+    var z0 = typeof ball.z === 'number' ? ball.z : 16;
+    var vz0 = typeof ball.vz === 'number' ? ball.vz : 0;
+    var disc = vz0 * vz0 + 2 * g * (z0 - R.RIM_Z);
+    if (disc < 0) {
+      return { willCross: false, tRim: -1, x: ball.x, y: ball.y, distToHoop: 999, isSwishBound: false };
+    }
+    var tRim = (vz0 + Math.sqrt(disc)) / g;
+    if (tRim <= 0) {
+      return { willCross: false, tRim: -1, x: ball.x, y: ball.y, distToHoop: 999, isSwishBound: false };
+    }
+    var rx = ball.x + (ball.vx || 0) * tRim;
+    var ry = ball.y + (ball.vy || 0) * tRim;
+    var dHoop = R.dist(rx, ry, R.HOOP_X, R.HOOP_Y);
+    var isSwishBound = (dHoop <= 13.5 && !(ball.rimHits > 0));
+    return { willCross: true, tRim: tRim, x: rx, y: ry, distToHoop: dHoop, isSwishBound: isSwishBound };
+  }
+
+  function predictBallSpot(ball, gravityMult, targetZ) {
+    var R = NSB.match.renderer;
+    var g = R.GRAVITY * (typeof gravityMult === 'number' && gravityMult > 0 ? gravityMult : (ball.gravityMult || 1.0));
+    var z0 = typeof ball.z === 'number' ? ball.z : 16;
+    var vz0 = typeof ball.vz === 'number' ? ball.vz : 0;
+    var tz = typeof targetZ === 'number' ? targetZ : 16;
+    var t = 0.22;
+    var disc = vz0 * vz0 + 2 * g * (z0 - tz);
+    if (disc >= 0) {
+      var tDown = (vz0 + Math.sqrt(disc)) / g;
+      if (tDown > 0.03) t = R.clamp(tDown, 0.04, 0.85);
+      else t = 0.06;
+    } else {
+      // Ball peaks below targetZ -> meet at apex or soon
+      t = R.clamp(vz0 > 0 ? (vz0 / g) : 0.14, 0.04, 0.60);
+    }
+    return {
+      t: t,
+      x: R.clamp(ball.x + (ball.vx || 0) * t, 20, R.W - 20),
+      y: R.clamp(ball.y + (ball.vy || 0) * t, R.BASELINE_Y + 14, R.HALFCOURT_Y - 12),
+      z: Math.max(0, z0 + vz0 * t - 0.5 * g * t * t)
+    };
+  }
+
+  function updateTeammatePursuit(teammates, ball, dt, opts) {
+    var R = NSB.match.renderer;
+    if (!teammates || !teammates.length || !ball || !ball.flying || ball.scored) return null;
+    opts = opts || {};
+    var flightT = typeof ball.flightTime === 'number' ? ball.flightTime : (typeof ball.t === 'number' ? ball.t : 0);
+    if (flightT < 0.06) return null;
+
+    var g = R.GRAVITY * (typeof ball.gravityMult === 'number' && ball.gravityMult > 0 ? ball.gravityMult : 1.0);
+    var rim = predictRimCrossing(ball, ball.gravityMult);
+    var allowShoot = opts.allowShoot !== false;
+    var defaultMaxDist = opts.maxPursuitDist || 56;
+    var defaultSpd = opts.pursuitSpeed || 92;
+    var minY = typeof opts.minY === 'number' ? opts.minY : (R.BASELINE_Y + 16);
+    var maxY = typeof opts.maxY === 'number' ? opts.maxY : (R.HALFCOURT_Y - 12);
+    var hSpdSq = (ball.vx || 0) * (ball.vx || 0) + (ball.vy || 0) * (ball.vy || 0);
+
+    var bestTm = null;
+    var bestSpot = null;
+    var bestMoveSpd = defaultSpd;
+    var bestIsAlleyJump = false;
+    var bestDist = 9999;
+
+    for (var i = 0; i < teammates.length; i++) {
+      var tm = teammates[i];
+      if (!tm) continue;
+      // Never steal a pure swish-bound shot unless this specific teammate was explicitly targeted on a pass
+      if (allowShoot && rim.isSwishBound && ball.targetTm !== tm) continue;
+
+      var isTargeted = Boolean(ball.targetTm && ball.targetTm === tm);
+      var tmPursuitR = typeof tm.pursuitRadius === 'number' ? tm.pursuitRadius : defaultMaxDist;
+      var tmSpd = (typeof tm.maxSpeed === 'number' && tm.maxSpeed > 0)
+        ? tm.maxSpeed
+        : ((tm._script && tm._script.speed) ? tm._script.speed : defaultSpd);
+      var isAlleyReceiver = Boolean(tm.alley || tm.onReceive === 'alley_oop' || tm.onReceive === 'drive_dunk');
+      var tmHoopD = R.dist(tm.x, tm.y, R.HOOP_X, R.HOOP_Y);
+      var canAlley = isAlleyReceiver && tmHoopD < 130 && !ball.hasBounced;
+
+      // Check ball height as it passes closest to this teammate: ignore balls soaring way over their head!
+      var tClosest = 0.08;
+      if (hSpdSq > 16) {
+        tClosest = R.clamp((((tm.x - ball.x) * ball.vx) + ((tm.y - ball.y) * ball.vy)) / hSpdSq, 0.02, 0.78);
+      }
+      var zAtClosest = Math.max(0, (ball.z || 0) + (ball.vz || 0) * tClosest - 0.5 * g * tClosest * tClosest);
+      var maxTrackZ = canAlley ? (R.RIM_Z + 14) : 30;
+      if (!isTargeted && zAtClosest > maxTrackZ && (ball.z || 0) > maxTrackZ) continue;
+
+      // Predict aerial rendezvous spot for alley-oop receivers vs chest-height spot for ground receivers
+      var targetCatchZ = canAlley ? (R.RIM_Z - 4) : 14;
+      var spot = predictBallSpot(ball, ball.gravityMult, targetCatchZ);
+      var spotHoopD = R.dist(spot.x, spot.y, R.HOOP_X, R.HOOP_Y);
+      var alleyTakeoffReady = canAlley && spotHoopD < 108 && spot.t <= 0.42 && spot.z >= 20 && spot.z <= (R.RIM_Z + 14);
+
+      if (!alleyTakeoffReady && tmPursuitR <= 0) continue;
+
+      var dSpot = R.dist(tm.x, tm.y, spot.x, spot.y);
+      var dNow = R.dist(tm.x, tm.y, ball.x, ball.y);
+      var effD = alleyTakeoffReady ? dSpot : Math.min(dSpot, dNow);
+      var allowedR = isTargeted ? Math.max(tmPursuitR, 68) : (alleyTakeoffReady ? Math.max(tmPursuitR, tmSpd * spot.t + 26) : tmPursuitR);
+
+      if (effD <= allowedR && effD < bestDist) {
+        bestDist = effD;
+        bestTm = tm;
+        bestSpot = (!alleyTakeoffReady && dNow < dSpot) ? { x: ball.x, y: ball.y, z: ball.z, t: 0.05 } : spot;
+        bestMoveSpd = tmSpd;
+        bestIsAlleyJump = alleyTakeoffReady;
+      }
+    }
+
+    // Gently return any non-leaping teammate's jumpZ to floor
+    for (var j = 0; j < teammates.length; j++) {
+      var other = teammates[j];
+      if (other && other !== bestTm && (other.jumpZ || 0) > 0) {
+        other.jumpZ = Math.max(0, other.jumpZ - 85 * dt);
+      }
+    }
+
+    if (!bestTm || !bestSpot) return null;
+
+    var dx = bestSpot.x - bestTm.x;
+    var dy = bestSpot.y - bestTm.y;
+    var d = Math.hypot(dx, dy);
+
+    // Smooth "Jump INTO the Ball" alley-oop takeoff:
+    // Player launches diagonally upward BEFORE arriving underneath the ball so horizontal stride + vertical leap merge into one arc!
+    if (bestIsAlleyJump && bestSpot.t <= 0.36 && d <= bestMoveSpd * Math.max(0.18, bestSpot.t) + 34) {
+      var jumpHorizSpd = Math.max(bestMoveSpd, Math.min(125, d / Math.max(0.10, bestSpot.t)));
+      if (d > 1.5) {
+        var jStep = Math.min(d, jumpHorizSpd * dt);
+        bestTm.vx = (dx / d) * jumpHorizSpd;
+        bestTm.vy = (dy / d) * jumpHorizSpd;
+        bestTm.x = R.clamp(bestTm.x + (dx / d) * jStep, 20, R.W - 20);
+        bestTm.y = R.clamp(bestTm.y + (dy / d) * jStep, minY, maxY);
+      }
+      var progress = 1 - R.clamp(bestSpot.t / 0.36, 0, 1);
+      var targetJump = R.clamp((bestSpot.z - 10) * (0.25 + 0.75 * progress), 0, Math.max(0, R.RIM_Z - 10));
+      var curJ = bestTm.jumpZ || 0;
+      bestTm.jumpZ = curJ + (targetJump - curJ) * Math.min(1, dt * 15);
+      return bestTm;
+    }
+
+    if (d > 2) {
+      var step = Math.min(d, bestMoveSpd * dt);
+      bestTm.vx = (dx / d) * bestMoveSpd;
+      bestTm.vy = (dy / d) * bestMoveSpd;
+      bestTm.x = R.clamp(bestTm.x + (dx / d) * step, 20, R.W - 20);
+      bestTm.y = R.clamp(bestTm.y + (dy / d) * step, minY, maxY);
+    }
+
+    if ((bestTm.jumpZ || 0) > 0) {
+      bestTm.jumpZ = Math.max(0, bestTm.jumpZ - 85 * dt);
+    }
+
+    return bestTm;
+  }
+
+  function tryTeammateCatch(teammates, ball, opts) {
+    var R = NSB.match.renderer;
+    if (!teammates || !teammates.length || !ball || !ball.flying || ball.scored) return null;
+    opts = opts || {};
+    var flightT = typeof ball.flightTime === 'number' ? ball.flightTime : (typeof ball.t === 'number' ? ball.t : 0);
+    if (flightT < 0.07) return null;
+
+    var origin = opts.origin || null;
+    if (origin && flightT < 0.14 && R.dist(ball.x, ball.y, origin.x, origin.y) < 28) return null;
+
+    var rim = predictRimCrossing(ball, ball.gravityMult);
+    var allowShoot = opts.allowShoot !== false;
+    var baseCatchR = opts.catchR || 24;
+
+    var bestTm = null;
+    var bestD = 9999;
+
+    for (var i = 0; i < teammates.length; i++) {
+      var tm = teammates[i];
+      if (!tm) continue;
+      // Protect clean swish shots from being intercepted by a teammate standing in the lane
+      if (allowShoot && rim.isSwishBound && ball.targetTm !== tm) continue;
+
+      var isTargeted = Boolean(ball.targetTm && ball.targetTm === tm);
+      var dHoop = R.dist(tm.x, tm.y, R.HOOP_X, R.HOOP_Y);
+      var isAlleyReceiver = Boolean(tm.alley || tm.onReceive === 'alley_oop' || tm.onReceive === 'drive_dunk');
+      var tmJump = tm.jumpZ || 0;
+      var vzNow = typeof ball.vz === 'number' ? ball.vz : 0;
+
+      // Realistic 3D vertical catch reach (RIM_Z = 42):
+      // - Standing / ground players reach up to z = 28 (+ jumpZ) so high shots & over-the-top lobs pass cleanly overhead!
+      // - Aerial alley-oop receivers near the rim can snag descending/apex balls up to RIM_Z + 10 (52), never z=78!
+      var canAlleyGrab = (isAlleyReceiver || dHoop < 82) && dHoop < 118 && !ball.hasBounced && vzNow <= 45;
+      var maxZ;
+      if (canAlleyGrab) {
+        maxZ = Math.min(R.RIM_Z + 10, Math.max(36, 32 + tmJump * 1.15));
+        if (tmJump >= 6 || (ball.z <= R.RIM_Z + 8 && vzNow <= 28)) {
+          maxZ = Math.max(maxZ, R.RIM_Z + 10);
+        }
+      } else {
+        maxZ = 28 + tmJump * 0.9;
+      }
+
+      // Realistic horizontal reach: generous for targeted pass receiver, tight arm-reach for non-targeted balls
+      var effR = isTargeted
+        ? Math.min(27, baseCatchR)
+        : (canAlleyGrab ? 21 : 17.5);
+
+      var d = R.dist(ball.x, ball.y, tm.x, tm.y);
+      if (d <= effR && ball.z <= maxZ && d < bestD) {
+        bestD = d;
+        bestTm = tm;
+      }
+    }
+
+    if (!bestTm) return null;
+
+    var plan = resolveReceivePlan(bestTm, ball, {
+      catchZ: ball.z,
+      isBouncePass: Boolean(ball.hasBounced),
+      isPutback: Boolean((ball.rimHits || 0) > 0 || ball.banked)
+    });
+    return {
+      teammate: bestTm,
+      plan: plan
+    };
   }
 
   function drawTeammateCue(ctx, tm, ts, highlightAlley) {
     var R = NSB.match.renderer;
     var now = typeof ts === 'number' ? ts : (performance.now ? performance.now() : Date.now());
-    var spd = Math.hypot(tm.vx || 0, tm.vy || 0);
+    var dt = (typeof tm._cueTs === 'number' && now >= tm._cueTs)
+      ? R.clamp((now - tm._cueTs) / 1000, 0.001, 0.05)
+      : 0.016;
+    tm._cueTs = now;
 
-    if (spd > 4) {
-      var ux = tm.vx / spd;
-      var uy = tm.vy / spd;
+    var spd = Math.hypot(tm.vx || 0, tm.vy || 0);
+    var moving = spd > 4;
+
+    if (moving) {
+      var targetAng = Math.atan2(tm.vy, tm.vx);
+      if (typeof tm._cueAngle !== 'number' || !isFinite(tm._cueAngle)) {
+        tm._cueAngle = targetAng;
+      } else {
+        var diff = targetAng - tm._cueAngle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        var turnBlend = 1 - Math.exp(-8.5 * dt);
+        tm._cueAngle += diff * turnBlend;
+      }
+    }
+
+    var targetAlpha = moving ? 1 : 0;
+    if (typeof tm._cueAlpha !== 'number' || !isFinite(tm._cueAlpha)) {
+      tm._cueAlpha = targetAlpha;
+    } else {
+      tm._cueAlpha += (targetAlpha - tm._cueAlpha) * (1 - Math.exp(-10 * dt));
+    }
+
+    if (tm._cueAlpha > 0.04 && typeof tm._cueAngle === 'number') {
+      var ang = tm._cueAngle;
+      var ux = Math.cos(ang);
+      var uy = Math.sin(ang);
+      var len = 14 + 6 * tm._cueAlpha;
       var ax = tm.x + ux * 16;
       var ay = tm.y + uy * 16;
-      var tipX = tm.x + ux * 36;
-      var tipY = tm.y + uy * 36;
-      var pulse = 0.55 + Math.sin(now * 0.008) * 0.25;
+      var tipX = tm.x + ux * (16 + len);
+      var tipY = tm.y + uy * (16 + len);
+      var pulse = (0.55 + Math.sin(now * 0.008) * 0.25) * tm._cueAlpha;
 
       ctx.save();
       ctx.strokeStyle = tm.alley
@@ -376,7 +666,7 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      var ang = Math.atan2(uy, ux);
+      ctx.globalAlpha = R.clamp(tm._cueAlpha, 0, 1);
       ctx.fillStyle = tm.alley ? '#F6AE2D' : '#86EFAC';
       ctx.beginPath();
       ctx.moveTo(tipX, tipY);
@@ -559,10 +849,11 @@
     var R = NSB.match.renderer;
     var tm = opts.teammate;
     var ball = opts.ball || { x: tm.x, y: tm.y, z: 20, spin: 0 };
-    var kind = opts.kind || 'layup'; // 'alley_oop' | 'layup' | 'catch_and_shoot'
+    var kind = opts.kind || 'layup'; // 'alley_oop' | 'drive_dunk' | 'layup' | 'catch_and_shoot'
     var pts = opts.points || 2;
     var isBounce = Boolean(opts.isBouncePass || ball.bounced);
     var wasDriveKick = Boolean(opts.wasDriveKick);
+    var isPutback = Boolean(opts.isPutback);
     var audio = opts.audio;
     var particles = opts.particles;
     var shockwaves = opts.shockwaves || [];
@@ -572,8 +863,17 @@
 
     var startX = tm.x;
     var startY = tm.y;
+    var startJumpZ = Math.max(0, tm.jumpZ || 0);
+    var dStartHoop = R.dist(startX, startY, R.HOOP_X, R.HOOP_Y + 6);
+    var tmRunSpd = (typeof tm.maxSpeed === 'number' && tm.maxSpeed > 0) ? Math.max(70, tm.maxSpeed * 1.45) : 165;
     var elapsed = 0;
-    var totalDur = kind === 'alley_oop' ? 0.58 : (kind === 'layup' ? 0.64 : 0.78);
+    var totalDur = kind === 'alley_oop'
+      ? (startJumpZ >= 12 ? R.clamp(0.34 + dStartHoop / 260, 0.36, 0.50) : R.clamp(0.44 + dStartHoop / 240, 0.46, 0.60))
+      : (kind === 'drive_dunk'
+        ? R.clamp(0.44 + dStartHoop / Math.max(95, tmRunSpd), 0.56, 1.35)
+        : (kind === 'layup'
+          ? R.clamp(0.46 + dStartHoop / Math.max(95, tmRunSpd), 0.58, 1.30)
+          : 0.78));
     var scored = false;
     var shakeTimer = 0;
 
@@ -591,6 +891,18 @@
 
     function buildOutcome() {
       if (kind === 'alley_oop') {
+        if (isPutback) {
+          return {
+            banner: 'PUTBACK DUNK!! 💥',
+            color: '#F6AE2D',
+            result: {
+              success: true, quality: 'perfect', points: 2,
+              made2: 0, made3: 0, assist: 1, steal: 0, rebound: 0, drive: wasDriveKick ? 1 : 0,
+              ratingDelta: 1.10,
+              commentary: 'PUTBACK DUNK MONSTRUOSO!! O colega apanhou o ressalto no ar e AFUNDOU com força! (+2 Equipa)'
+            }
+          };
+        }
         return {
           banner: 'ALLEY-OOP!! 💥',
           color: '#F6AE2D',
@@ -599,6 +911,18 @@
             made2: 0, made3: 0, assist: 1, steal: 0, rebound: 0, drive: wasDriveKick ? 1 : 0,
             ratingDelta: 1.15,
             commentary: 'ALLEY-OOP ESPETACULAR!! Apanhou no ar e AFUNDOU com estrondo! (+2 Equipa)'
+          }
+        };
+      }
+      if (kind === 'drive_dunk') {
+        return {
+          banner: isPutback ? 'PUTBACK DUNK!! 💥' : 'DRIVE & DUNK!! 💥',
+          color: '#F6AE2D',
+          result: {
+            success: true, quality: 'perfect', points: 2,
+            made2: 0, made3: 0, assist: 1, steal: 0, rebound: 0, drive: wasDriveKick ? 1 : 0,
+            ratingDelta: 1.05,
+            commentary: 'RECEÇÃO E AFUNDANÇO!! O colega atacou o cesto com força e afundou no aro! (+2 Equipa)'
           }
         };
       }
@@ -649,24 +973,27 @@
         var t = R.clamp(elapsed / totalDur, 0, 1);
 
         if (kind === 'alley_oop') {
-          var ease = 1 - Math.pow(1 - t, 2);
-          tm.x = startX + (R.HOOP_X - startX) * ease;
-          tm.y = startY + ((R.HOOP_Y + 6) - startY) * ease;
-
-          // Smooth parabolic leap synced to arrival & slam: apex at the exact rim-slam frame.
-          var slamT = 0.72;
-          var peakJump = Math.max(0, R.RIM_Z - 12);
+          var slamT = startJumpZ >= 12 ? 0.60 : 0.70;
+          var peakJump = Math.max(startJumpZ + 4, R.RIM_Z - 10);
           if (t < slamT) {
             var rise = R.clamp(t / slamT, 0, 1);
-            tm.jumpZ = peakJump * (1 - Math.pow(1 - rise, 2));
+            var hEase = 1 - Math.pow(1 - rise, 2);
+            tm.x = startX + (R.HOOP_X - startX) * hEase;
+            tm.y = startY + ((R.HOOP_Y + 5) - startY) * hEase;
+            // Continue smoothly upward from startJumpZ (ZERO snap back to ground!) straight into the rim slam!
+            tm.jumpZ = startJumpZ + (peakJump - startJumpZ) * (1 - Math.pow(1 - rise, 2));
+            ball.x = tm.x;
+            ball.y = tm.y - 3;
+            ball.z = Math.max(14, tm.jumpZ + 12);
           } else {
-            var fall = R.clamp((t - slamT) / (1 - slamT), 0, 1);
+            var fall = R.clamp((t - slamT) / Math.max(0.01, 1 - slamT), 0, 1);
+            tm.x = R.HOOP_X;
+            tm.y = R.HOOP_Y + 5 + fall * 5;
             tm.jumpZ = Math.max(0, peakJump * (1 - fall * fall));
+            ball.x = R.HOOP_X;
+            ball.y = R.HOOP_Y;
+            ball.z = Math.max(4, R.RIM_Z - fall * 42);
           }
-
-          ball.x = tm.x;
-          ball.y = tm.y - 3;
-          ball.z = t < slamT ? Math.max(14, tm.jumpZ + 12) : Math.max(4, R.RIM_Z - (t - slamT) * 110);
           ball.spin += dt * 16;
 
           if (!scored && t >= slamT) {
@@ -685,21 +1012,84 @@
             var outA = buildOutcome();
             if (onComplete) onComplete(outA.result, outA.banner, outA.color, outA);
           }
+        } else if (kind === 'drive_dunk') {
+          var gatherT = dStartHoop > 52 ? R.clamp(0.32 + (dStartHoop - 52) / 360, 0.34, 0.56) : 0.22;
+          var slamDunkT = 0.80;
+          var dirHX = R.HOOP_X - startX;
+          var dirHY = (R.HOOP_Y + 6) - startY;
+          var dirHL = Math.max(1, Math.hypot(dirHX, dirHY));
+          var takeDist = Math.min(26, dirHL * 0.45);
+          var takeX = R.HOOP_X - (dirHX / dirHL) * takeDist;
+          var takeY = (R.HOOP_Y + 6) - (dirHY / dirHL) * takeDist;
+          var peakDunkZ = Math.max(0, R.RIM_Z - 10);
+
+          if (t < gatherT) {
+            var driveP = R.clamp(t / Math.max(0.01, gatherT), 0, 1);
+            tm.x = startX + (takeX - startX) * driveP;
+            tm.y = startY + (takeY - startY) * driveP;
+            tm.jumpZ = 0;
+            ball.x = tm.x + (startX < R.HOOP_X ? 8 : -8);
+            ball.y = tm.y - 2;
+            ball.z = 5 + Math.abs(Math.sin(elapsed * 16)) * 10;
+          } else if (t < slamDunkT) {
+            var leapP = R.clamp((t - gatherT) / Math.max(0.01, slamDunkT - gatherT), 0, 1);
+            var leapEase = 1 - Math.pow(1 - leapP, 2);
+            tm.x = takeX + (R.HOOP_X - takeX) * leapEase;
+            tm.y = takeY + ((R.HOOP_Y + 5) - takeY) * leapEase;
+            tm.jumpZ = peakDunkZ * (1 - Math.pow(1 - leapP, 2));
+            ball.x = tm.x;
+            ball.y = tm.y - 3;
+            ball.z = Math.max(16, tm.jumpZ + 12);
+          } else {
+            var landP = R.clamp((t - slamDunkT) / Math.max(0.01, 1 - slamDunkT), 0, 1);
+            tm.x = R.HOOP_X;
+            tm.y = R.HOOP_Y + 5 + landP * 6;
+            tm.jumpZ = Math.max(0, peakDunkZ * (1 - landP * landP));
+            ball.x = R.HOOP_X;
+            ball.y = R.HOOP_Y;
+            ball.z = Math.max(4, R.RIM_Z - landP * 44);
+          }
+          ball.spin += dt * 15;
+
+          if (!scored && t >= slamDunkT) {
+            scored = true;
+            shakeTimer = 0.20;
+            shockwaves.push({ x: R.HOOP_X, y: R.projectY(R.HOOP_Y, R.RIM_Z), life: 1.0, color: '#F6AE2D' });
+            shockwaves.push({ x: R.HOOP_X, y: R.projectY(R.HOOP_Y, R.RIM_Z), life: 0.75, color: '#FFFFFF' });
+            if (particles) R.spawnBurst(particles, R.HOOP_X, R.projectY(R.HOOP_Y, R.RIM_Z), '#F6AE2D', 32);
+            if (onNetHit) onNetHit(1.0, 0.85, 7);
+            if (audio) {
+              if (typeof audio.dunkSlam === 'function') audio.dunkSlam();
+              else if (typeof audio.rimHit === 'function') audio.rimHit();
+              if (typeof audio.swish === 'function') audio.swish();
+            }
+            if (triggerShake) triggerShake(4.6, 0.20);
+            var outD = buildOutcome();
+            if (onComplete) onComplete(outD.result, outD.banner, outD.color, outD);
+          }
         } else if (kind === 'layup') {
           var moveT = R.clamp(t / 0.78, 0, 1);
           tm.x = startX + ((R.HOOP_X + (startX < R.HOOP_X ? -12 : 12)) - startX) * moveT;
           tm.y = startY + ((R.HOOP_Y + 14) - startY) * moveT;
-          tm.jumpZ = shooterJumpZ(t, 0.65, Math.max(0, R.RIM_Z - 14));
-
-          if (t < 0.65) {
+          var layupGatherT = dStartHoop > 75 ? 0.42 : 0.0;
+          if (t < layupGatherT) {
+            tm.jumpZ = 0;
             ball.x = tm.x + (startX < R.HOOP_X ? 8 : -8);
             ball.y = tm.y - 2;
-            ball.z = 14 + tm.jumpZ;
+            ball.z = 5 + Math.abs(Math.sin(elapsed * 15)) * 10;
           } else {
-            var dropP = R.clamp((t - 0.65) / 0.35, 0, 1);
-            ball.x = tm.x + (R.HOOP_X - tm.x) * dropP;
-            ball.y = tm.y + (R.HOOP_Y - tm.y) * dropP;
-            ball.z = R.RIM_Z + 12 * Math.sin(dropP * Math.PI) - dropP * 20;
+            var airP = R.clamp((t - layupGatherT) / Math.max(0.01, 1 - layupGatherT), 0, 1);
+            tm.jumpZ = shooterJumpZ(airP, 0.55, Math.max(0, R.RIM_Z - 14));
+            if (t < 0.68) {
+              ball.x = tm.x + (startX < R.HOOP_X ? 8 : -8);
+              ball.y = tm.y - 2;
+              ball.z = 14 + tm.jumpZ;
+            } else {
+              var dropP = R.clamp((t - 0.68) / 0.32, 0, 1);
+              ball.x = tm.x + (R.HOOP_X - tm.x) * dropP;
+              ball.y = tm.y + (R.HOOP_Y - tm.y) * dropP;
+              ball.z = R.RIM_Z + 12 * Math.sin(dropP * Math.PI) - dropP * 20;
+            }
           }
           ball.spin += dt * 12;
 
@@ -764,23 +1154,26 @@
   }
 
   function createAssistSequence(opts) {
-    var R = NSB.match.renderer;
     var tm = opts.teammate;
-    var dHoop = R.dist(tm.x, tm.y, R.HOOP_X, R.HOOP_Y);
-    var kind = opts.isAlleyOop ? 'alley_oop' : (dHoop < 112 ? 'layup' : 'catch_and_shoot');
-    var isThree = !opts.isAlleyOop && ((typeof R.isBehindThreePointLine === 'function')
-      ? R.isBehindThreePointLine(tm.x, tm.y)
-      : (dHoop >= 140));
-    var pts = isThree ? 3 : 2;
+    var plan = opts.plan || resolveReceivePlan(tm, opts.ball || null, {
+      isAlleyOop: opts.isAlleyOop,
+      isBouncePass: opts.isBouncePass,
+      isPutback: opts.isPutback,
+      catchZ: opts.catchZ
+    });
+    var kind = opts.kind || plan.kind;
+    var pts = typeof opts.points === 'number' ? opts.points : plan.points;
+    var isAlley = kind === 'alley_oop';
     var localShocks = [];
 
     var seq = createFinishSequence({
       triggerShake: opts && opts.triggerShake,
       teammate: tm,
-      ball: { x: tm.x, y: tm.y, z: opts.isAlleyOop ? 34 : 16, spin: 0 },
+      ball: { x: tm.x, y: tm.y, z: typeof opts.catchZ === 'number' ? Math.max(12, opts.catchZ) : (isAlley ? 34 : 16), spin: 0 },
       kind: kind,
       points: pts,
       isBouncePass: opts.isBouncePass,
+      isPutback: Boolean(opts.isPutback || plan.isPutback),
       wasDriveKick: opts.wasDriveKick,
       audio: opts.audio,
       particles: opts.particles,
@@ -815,7 +1208,12 @@
     computeAutoPassLaunch: computeAutoPassLaunch,
     drawIntentReticle: drawIntentReticle,
     pushTrail: pushTrail,
+    resolveReceivePlan: resolveReceivePlan,
     classifyCatch: classifyCatch,
+    predictRimCrossing: predictRimCrossing,
+    predictBallSpot: predictBallSpot,
+    updateTeammatePursuit: updateTeammatePursuit,
+    tryTeammateCatch: tryTeammateCatch,
     drawTeammateCue: drawTeammateCue,
     drawCutterHints: drawCutterHints,
     drawPassPreview: drawPassPreview,

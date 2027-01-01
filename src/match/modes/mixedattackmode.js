@@ -23,6 +23,8 @@
     var ctx = env.ctx;
     var audio = env.audio;
     var sp = env.situationParams || {};
+    var cl = sp.customLayout || env.customLayout || null;
+    function allowAct(k) { return !env.isActionAllowed || env.isActionAllowed(k); }
     var doubleTeamTrap = Boolean(sp.doubleTeamTrap);
 
     var pnrSetups = [
@@ -81,7 +83,9 @@
     var setup = setups[Math.floor(Math.random() * setups.length)];
 
     var player = {
-      x: setup.px, y: setup.py, vx: 0, vy: 0,
+      x: (cl && cl.player && typeof cl.player.x === 'number') ? R.clamp(cl.player.x, 24, R.W - 24) : setup.px,
+      y: (cl && cl.player && typeof cl.player.y === 'number') ? R.clamp(cl.player.y, R.BASELINE_Y + 18, R.HALFCOURT_Y - 14) : setup.py,
+      vx: 0, vy: 0,
       jumpZ: 0, jumpVel: 0
     };
 
@@ -147,44 +151,62 @@
     }
 
     var extraTmDescs = [];
+    var spawnTaken = [{ x: player.x, y: player.y }];
+    baseTmDescs.forEach(function (t) { spawnTaken.push({ x: t.x, y: t.y }); });
+
     function addExtraTeammates(raw, slotsLeft) {
       if (!raw || slotsLeft <= 0) return;
       var want = Math.min(extraCountOf(raw), slotsLeft);
       var labelPool = ['C2', '3PT', 'C3', 'C4'];
       var cornerLeft = 34;
       var cornerRight = Math.max(54, R.W - 34);
-      var wingLeft = 54;
-      var wingRight = Math.max(74, R.W - 54);
+      var wingLeft = 52;
+      var wingRight = Math.max(74, R.W - 52);
       var weak = ballHandlerSide;
       var spots = [
         {
-          x: weak < 0 ? cornerRight : cornerLeft, y: 86, vx: 0, vy: -10,
-          minX: weak < 0 ? cornerRight - 12 : cornerLeft - 12,
-          maxX: weak < 0 ? cornerRight + 12 : cornerLeft + 12,
-          minY: 70, maxY: 124, alley: false
+          x: weak < 0 ? cornerRight : cornerLeft, y: 86, vx: 0, vy: -8,
+          minX: (weak < 0 ? cornerRight : cornerLeft) - 10,
+          maxX: (weak < 0 ? cornerRight : cornerLeft) + 10,
+          minY: 72, maxY: 112, alley: false
         },
         {
-          x: weak < 0 ? wingLeft : wingRight, y: 176, vx: weak < 0 ? 12 : -12, vy: -16,
-          minX: (weak < 0 ? wingLeft : wingRight) - 22,
-          maxX: (weak < 0 ? wingLeft : wingRight) + 22,
-          minY: 140, maxY: 212, alley: false
+          x: weak < 0 ? wingLeft : wingRight, y: 176, vx: weak < 0 ? 8 : -8, vy: -10,
+          minX: (weak < 0 ? wingLeft : wingRight) - 14,
+          maxX: (weak < 0 ? wingLeft : wingRight) + 14,
+          minY: 152, maxY: 202, alley: false
         },
         {
-          x: weak < 0 ? wingRight - 34 : wingLeft + 34, y: 208, vx: 0, vy: -18,
-          minX: (weak < 0 ? wingRight - 34 : wingLeft + 34) - 20,
-          maxX: (weak < 0 ? wingRight - 34 : wingLeft + 34) + 20,
-          minY: 174, maxY: 236, alley: false
+          x: weak < 0 ? wingRight - 28 : wingLeft + 28, y: 208, vx: 0, vy: -10,
+          minX: (weak < 0 ? wingRight - 28 : wingLeft + 28) - 14,
+          maxX: (weak < 0 ? wingRight - 28 : wingLeft + 28) + 14,
+          minY: 184, maxY: 234, alley: false
         },
         {
-          x: weak < 0 ? cornerLeft : cornerRight, y: 102, vx: 0, vy: -8,
-          minX: (weak < 0 ? cornerLeft : cornerRight) - 12,
-          maxX: (weak < 0 ? cornerLeft : cornerRight) + 12,
-          minY: 76, maxY: 134, alley: false
+          x: weak < 0 ? cornerLeft : cornerRight, y: 96, vx: 0, vy: -8,
+          minX: (weak < 0 ? cornerLeft : cornerRight) - 10,
+          maxX: (weak < 0 ? cornerLeft : cornerRight) + 10,
+          minY: 74, maxY: 120, alley: false
         }
       ];
       for (var i = 0; i < want; i++) {
         var entry = Array.isArray(raw) ? raw[i] : null;
         var spot = spots[(i + (doubleTeamTrap ? 2 : 0)) % spots.length];
+        if (!(entry && typeof entry === 'object' && typeof entry.x === 'number')) {
+          var bestSpot = spot;
+          var bestC = -1;
+          for (var si = 0; si < spots.length; si++) {
+            var cand = spots[si];
+            var minC = 9999;
+            for (var ti = 0; ti < spawnTaken.length; ti++) {
+              var dC = R.dist(cand.x, cand.y, spawnTaken[ti].x, spawnTaken[ti].y);
+              if (dC < minC) minC = dC;
+            }
+            if (minC >= 46) { bestSpot = cand; break; }
+            if (minC > bestC) { bestC = minC; bestSpot = cand; }
+          }
+          spot = bestSpot;
+        }
         var label = null;
         if (typeof entry === 'string') label = entry;
         else if (entry && typeof entry === 'object' && entry.label) label = entry.label;
@@ -198,7 +220,17 @@
           label = 'C' + (i + 2);
         }
         usedLabels[label] = true;
-        extraTmDescs.push(makeTeammateDesc(entry && typeof entry === 'object' ? entry : {}, label, spot));
+        var rawX = entry && typeof entry === 'object' && typeof entry.x === 'number' ? entry.x : spot.x;
+        var rawY = entry && typeof entry === 'object' && typeof entry.y === 'number' ? entry.y : spot.y;
+        var clr = R.findClearSpot(rawX, rawY, spawnTaken, {
+          minX: 28, maxX: R.W - 28, minY: 70, maxY: R.HALFCOURT_Y - 22, minDist: 42
+        });
+        var desc = makeTeammateDesc(entry && typeof entry === 'object' ? entry : {}, label, {
+          x: clr.x, y: clr.y, vx: spot.vx, vy: spot.vy,
+          minX: clr.x - 14, maxX: clr.x + 14, minY: clr.y - 14, maxY: clr.y + 14, alley: spot.alley
+        });
+        extraTmDescs.push(desc);
+        spawnTaken.push({ x: desc.x, y: desc.y });
       }
     }
 
@@ -228,37 +260,45 @@
     var perpY = Math.cos(angToHoop);
     var tightGuard = typeof sp.guardGap === 'number' ? (sp.guardGap <= 34) : (Math.random() < 0.55);
     var guardGap = typeof sp.guardGap === 'number' ? sp.guardGap : (tightGuard ? 30 : 54);
-    if (doubleTeamTrap) guardGap = Math.min(guardGap, 26);
+    if (doubleTeamTrap) guardGap = Math.max(28, Math.min(guardGap, 30));
     var defSpdMult = sp.defSpeedMult || 1.0;
     var helpSpdMult = sp.helpSpeedMult || 1.0;
 
+    var blitzSide = ballHandlerSide;
+    // In double-team trap, DEF and BLZ form a true V-trap wedge flanking LEFT and RIGHT (zero overlap!)
+    var onBallBaseX = player.x + Math.cos(angToHoop) * guardGap + (doubleTeamTrap ? (-perpX * blitzSide * 16) : 0);
+    var onBallBaseY = player.y + Math.sin(angToHoop) * guardGap + (doubleTeamTrap ? (-perpY * blitzSide * 16) : 0);
     var onBallDef = {
       label: 'DEF',
-      baseX: player.x + Math.cos(angToHoop) * guardGap,
-      baseY: player.y + Math.sin(angToHoop) * guardGap,
-      x: player.x + Math.cos(angToHoop) * guardGap,
-      y: player.y + Math.sin(angToHoop) * guardGap,
+      baseX: R.clamp(onBallBaseX, 24, R.W - 24),
+      baseY: R.clamp(onBallBaseY, R.HOOP_Y + 20, R.HALFCOURT_Y - 14),
+      x: R.clamp(onBallBaseX, 24, R.W - 24),
+      y: R.clamp(onBallBaseY, R.HOOP_Y + 20, R.HALFCOURT_Y - 14),
       gap: guardGap,
+      side: -blitzSide,
       phase: Math.random() * Math.PI * 2,
-      speed: (1.85 + (env.oppRating - 50) * 0.032) * defSpdMult * (doubleTeamTrap ? 1.34 : 1),
-      amp: doubleTeamTrap ? 11 : 22,
+      speed: (1.85 + (env.oppRating - 50) * 0.032) * defSpdMult * (doubleTeamTrap ? 1.25 : 1),
+      amp: doubleTeamTrap ? 4 : 22,
       jumpZ: 0, jumpVel: 0, beaten: false
     };
+    spawnTaken.push({ x: onBallDef.x, y: onBallDef.y });
 
-    var blitzSide = ballHandlerSide;
+    var blitzBaseX = R.clamp(player.x + Math.cos(angToHoop) * guardGap + perpX * blitzSide * 16, 24, R.W - 24);
+    var blitzBaseY = R.clamp(player.y + Math.sin(angToHoop) * guardGap + perpY * blitzSide * 16, R.HOOP_Y + 20, R.HALFCOURT_Y - 14);
     var blitzDef = doubleTeamTrap ? {
       label: 'BLZ',
-      baseX: player.x + Math.cos(angToHoop) * 24 + perpX * blitzSide * 20,
-      baseY: player.y + Math.sin(angToHoop) * 24 + perpY * blitzSide * 20,
-      x: player.x + Math.cos(angToHoop) * 24 + perpX * blitzSide * 20,
-      y: player.y + Math.sin(angToHoop) * 24 + perpY * blitzSide * 20,
-      gap: 24,
+      baseX: blitzBaseX,
+      baseY: blitzBaseY,
+      x: blitzBaseX,
+      y: blitzBaseY,
+      gap: guardGap,
       side: blitzSide,
       phase: Math.random() * Math.PI * 2,
-      speed: (2.35 + (env.oppRating - 50) * 0.04) * defSpdMult,
+      speed: (2.25 + (env.oppRating - 50) * 0.035) * defSpdMult,
       amp: 16,
       jumpZ: 0, jumpVel: 0, beaten: false
     } : null;
+    if (blitzDef) spawnTaken.push({ x: blitzDef.x, y: blitzDef.y });
 
     var offBallDefs = [];
 
@@ -272,10 +312,10 @@
         offX: typeof opts.offX === 'number' ? opts.offX : 0,
         offY: typeof opts.offY === 'number' ? opts.offY : 0,
         phase: Math.random() * Math.PI * 2,
-        speed: opts.speed || ((1.6 + (env.oppRating - 50) * 0.025) * helpSpdMult),
-        amp: opts.amp || 20,
-        rangeX: typeof opts.rangeX === 'number' ? opts.rangeX : 20,
-        rangeY: typeof opts.rangeY === 'number' ? opts.rangeY : 8,
+        speed: opts.speed || ((1.45 + (env.oppRating - 50) * 0.02) * helpSpdMult),
+        amp: opts.amp || 10,
+        rangeX: typeof opts.rangeX === 'number' ? opts.rangeX : 6,
+        rangeY: typeof opts.rangeY === 'number' ? opts.rangeY : 4,
         jumpZ: 0, jumpVel: 0, beaten: false
       };
     }
@@ -291,28 +331,38 @@
         var hx = R.HOOP_X - anchorTm.x;
         var hy = R.HOOP_Y - anchorTm.y;
         var hLen = Math.max(1, Math.hypot(hx, hy));
-        var offX = (hx / hLen) * 20 + (di % 2 === 0 ? -8 : 8);
-        var offY = (hy / hLen) * 20 + 10;
+        var rawOffX = (hx / hLen) * 32;
+        var rawOffY = (hy / hLen) * 32;
         var defLabel = entryDef && entryDef.label ? entryDef.label : ('D' + (di + 1));
-        var defX = entryDef && typeof entryDef.x === 'number' ? entryDef.x : anchorTm.x + offX;
-        var defY = entryDef && typeof entryDef.y === 'number' ? entryDef.y : anchorTm.y + offY;
-        offBallDefs.push(makeOffBallDef(defLabel, defX, defY, {
+        var rawDefX = entryDef && typeof entryDef.x === 'number' ? entryDef.x : anchorTm.x + rawOffX;
+        var rawDefY = entryDef && typeof entryDef.y === 'number' ? entryDef.y : anchorTm.y + rawOffY;
+        var clearDefSpot = R.findClearSpot(rawDefX, rawDefY, spawnTaken, {
+          minX: 24, maxX: R.W - 24, minY: R.HOOP_Y + 20, maxY: R.HALFCOURT_Y - 16, minDist: 30
+        });
+        var offX = clearDefSpot.x - anchorTm.x;
+        var offY = clearDefSpot.y - anchorTm.y;
+        offBallDefs.push(makeOffBallDef(defLabel, clearDefSpot.x, clearDefSpot.y, {
           anchorTm: entryDef && (typeof entryDef.x === 'number' || typeof entryDef.y === 'number') ? null : anchorTm,
           offX: offX, offY: offY,
-          rangeX: 14 + di * 2, rangeY: 8 + di,
-          speed: (1.5 + di * 0.16 + (env.oppRating - 50) * 0.018) * helpSpdMult,
-          amp: 16
+          rangeX: 5 + (di % 2), rangeY: 3 + (di % 2),
+          speed: (1.35 + di * 0.14 + (env.oppRating - 50) * 0.015) * helpSpdMult,
+          amp: 6
         }));
+        spawnTaken.push({ x: clearDefSpot.x, y: clearDefSpot.y });
       }
     } else {
-      var helpX = R.HOOP_X + (player.x > R.HOOP_X ? -30 : 30);
-      var helpDef = makeOffBallDef('AJD', helpX, 118, {
-        rangeX: 24, rangeY: 0, amp: 24,
-        speed: (1.6 + (env.oppRating - 50) * 0.025) * helpSpdMult
+      var helpX = R.HOOP_X + (player.x > R.HOOP_X ? -32 : 32);
+      var helpSpot = R.findClearSpot(helpX, 118, spawnTaken, {
+        minX: 40, maxX: R.W - 40, minY: R.HOOP_Y + 24, maxY: 164, minDist: 30
       });
-      helpDef.homeX = helpX;
-      helpDef.homeY = 118;
+      var helpDef = makeOffBallDef('AJD', helpSpot.x, helpSpot.y, {
+        rangeX: 16, rangeY: 0, amp: 16,
+        speed: (1.5 + (env.oppRating - 50) * 0.022) * helpSpdMult
+      });
+      helpDef.homeX = helpSpot.x;
+      helpDef.homeY = helpSpot.y;
       offBallDefs.push(helpDef);
+      spawnTaken.push({ x: helpDef.x, y: helpDef.y });
     }
 
     var maxExtraDefenders = 3;
@@ -327,19 +377,151 @@
         var ehx = aTm ? (R.HOOP_X - aTm.x) : 0;
         var ehy = aTm ? (R.HOOP_Y - aTm.y) : 0;
         var ehLen = Math.max(1, Math.hypot(ehx, ehy));
-        var eOffX = aTm ? (ehx / ehLen) * 22 : 0;
-        var eOffY = aTm ? (ehy / ehLen) * 22 : 0;
+        var eOffX = aTm ? (ehx / ehLen) * 32 : 0;
+        var eOffY = aTm ? (ehy / ehLen) * 32 : 0;
         var eLabel = entryED && entryED.label ? entryED.label : ('D' + (edi + 2));
-        var eX = entryED && typeof entryED.x === 'number' ? entryED.x : (aTm ? aTm.x + eOffX : R.HOOP_X + (edi % 2 === 0 ? -46 : 46));
-        var eY = entryED && typeof entryED.y === 'number' ? entryED.y : (aTm ? aTm.y + eOffY : 142);
-        offBallDefs.push(makeOffBallDef(eLabel, eX, eY, {
+        var rawEX = entryED && typeof entryED.x === 'number' ? entryED.x : (aTm ? aTm.x + eOffX : R.HOOP_X + (edi % 2 === 0 ? -48 : 48));
+        var rawEY = entryED && typeof entryED.y === 'number' ? entryED.y : (aTm ? aTm.y + eOffY : 142);
+        var clearESpot = R.findClearSpot(rawEX, rawEY, spawnTaken, {
+          minX: 24, maxX: R.W - 24, minY: R.HOOP_Y + 20, maxY: R.HALFCOURT_Y - 16, minDist: 30
+        });
+        if (aTm) {
+          eOffX = clearESpot.x - aTm.x;
+          eOffY = clearESpot.y - aTm.y;
+        }
+        offBallDefs.push(makeOffBallDef(eLabel, clearESpot.x, clearESpot.y, {
           anchorTm: entryED && (typeof entryED.x === 'number' || typeof entryED.y === 'number') ? null : aTm,
           offX: eOffX, offY: eOffY,
-          rangeX: 15 + edi * 2, rangeY: 8 + edi,
-          speed: (1.42 + edi * 0.12 + (env.oppRating - 50) * 0.02) * helpSpdMult,
-          amp: 18
+          rangeX: 5 + (edi % 2), rangeY: 3 + (edi % 2),
+          speed: (1.30 + edi * 0.12 + (env.oppRating - 50) * 0.015) * helpSpdMult,
+          amp: 6
         }));
+        spawnTaken.push({ x: clearESpot.x, y: clearESpot.y });
       }
+    }
+
+    if (cl && (Array.isArray(cl.offense) || Array.isArray(cl.defense))) {
+      teammates = (cl.offense || []).map(function (o, idx) {
+        var tm = {
+          label: o.label || (o.alley ? '★' : ('C' + (idx + 1))),
+          x: R.clamp(o.x, 22, R.W - 22),
+          y: R.clamp(o.y, R.BASELINE_Y + 16, R.HALFCOURT_Y - 14),
+          vx: 0, vy: 0,
+          minX: 22, maxX: R.W - 22, minY: R.BASELINE_Y + 16, maxY: R.HALFCOURT_Y - 14,
+          alley: Boolean(o.alley), jumpZ: 0, jumpVel: 0
+        };
+        if (R.attachScript) R.attachScript(tm, o);
+        return tm;
+      });
+      var clDefs = cl.defense || [];
+      offBallDefs = [];
+      blitzDef = null;
+      if (clDefs.length > 0) {
+        var d0 = clDefs[0];
+        onBallDef.label = d0.label || 'DEF';
+        onBallDef.x = R.clamp(d0.x, 22, R.W - 22);
+        onBallDef.y = R.clamp(d0.y, R.HOOP_Y + 16, R.HALFCOURT_Y - 14);
+        onBallDef.baseX = onBallDef.x;
+        onBallDef.baseY = onBallDef.y;
+        onBallDef.gap = Math.max(26, R.dist(player.x, player.y, onBallDef.x, onBallDef.y));
+        if (R.attachScript) R.attachScript(onBallDef, d0);
+      }
+      for (var cdi = 1; cdi < clDefs.length; cdi++) {
+        var cd = clDefs[cdi];
+        var offD = makeOffBallDef(cd.label || ('D' + (cdi + 1)), R.clamp(cd.x, 22, R.W - 22), R.clamp(cd.y, R.HOOP_Y + 16, R.HALFCOURT_Y - 14), {
+          rangeX: 6, rangeY: 4, amp: 6
+        });
+        if (R.attachScript) R.attachScript(offD, cd);
+        offBallDefs.push(offD);
+      }
+    }
+
+    function enforceMixedSpacing() {
+      if (!R.resolvePlayerSpacing) return;
+      var actors = [
+        { ref: player, r: 12, pinned: true },
+        { ref: onBallDef, r: 11, pinned: false }
+      ];
+      if (blitzDef) actors.push({ ref: blitzDef, r: 10.5, pinned: false });
+      for (var ti = 0; ti < teammates.length; ti++) {
+        actors.push({ ref: teammates[ti], r: 11.5, pinned: false });
+      }
+      for (var di = 0; di < offBallDefs.length; di++) {
+        actors.push({ ref: offBallDefs[di], r: 10.5, pinned: false });
+      }
+      R.resolvePlayerSpacing(actors, {
+        passes: 2,
+        pad: 2.2,
+        minDist: 24.5,
+        minX: 22,
+        maxX: R.W - 22,
+        minY: R.BASELINE_Y + 18,
+        maxY: R.HALFCOURT_Y - 12
+      });
+    }
+    enforceMixedSpacing();
+
+    var mixedScheme = sp.defenseScheme || (cl && cl.defenseScheme) || (doubleTeamTrap ? 'trap_blitz' : 'man_to_man');
+    var mixedScreenCov = sp.screenCoverage || (cl && cl.screenCoverage) || 'auto';
+    var mixedDefAI = (NSB.match.defenseAI && typeof NSB.match.defenseAI.createTeamDefense === 'function')
+      ? NSB.match.defenseAI.createTeamDefense({
+        R: R,
+        scheme: mixedScheme,
+        screenCoverage: mixedScreenCov,
+        helpPolicy: sp.helpPolicy || (cl && cl.helpPolicy) || 'auto',
+        oppRating: env.oppRating,
+        defSpeedMult: defSpdMult,
+        helpSpeedMult: helpSpdMult,
+        guardGap: guardGap,
+        playerSkills: env.skills,
+        hotHand: Boolean(env.hotHand),
+        mode: 'mixed'
+      })
+      : null;
+
+    function stepMixedDefenseAI(dt) {
+      if (!mixedDefAI) return false;
+      var defRoster = [{ id: 'm_onball', ref: onBallDef, role: 'onball', r: 11 }];
+      if (blitzDef) defRoster.push({ id: 'm_blitz', ref: blitzDef, role: 'hedge', r: 10.5 });
+      for (var i = 0; i < offBallDefs.length; i++) {
+        var od = offBallDefs[i];
+        defRoster.push({ id: 'm_off_' + i, ref: od, role: od.label === 'AJD' ? 'help' : 'roam', r: 10.5 });
+      }
+      var offRoster = [{ id: 'm_player', ref: player, role: 'ballhandler', isBallHandler: true, r: 12 }];
+      for (var j = 0; j < teammates.length; j++) {
+        var t = teammates[j];
+        offRoster.push({
+          id: 'm_tm_' + j,
+          ref: t,
+          role: t.label === '3PT' ? 'spacer' : (t.label === 'SCR' ? 'screener' : 'cutter'),
+          isBallHandler: false,
+          r: 11.5
+        });
+      }
+      mixedDefAI.update(dt, {
+        defenders: defRoster,
+        offense: offRoster,
+        ball: ball,
+        isDriving: false,
+        isAiming: Boolean(drag.active && drag.movedDist >= 6),
+        scriptEvents: getScriptEvents(),
+        minX: 22,
+        maxX: R.W - 22,
+        minY: R.HOOP_Y + 18,
+        maxY: R.HALFCOURT_Y - 12
+      });
+      // Keep disciplined V-wedge blitz flanking when doubleTeamTrap is active and not scripted
+      if (doubleTeamTrap && blitzDef && (!blitzDef._script || blitzDef._script.handedOff)) {
+        var hAng = Math.atan2(R.HOOP_Y - player.y, R.HOOP_X - player.x);
+        var dX = Math.cos(hAng), dY = Math.sin(hAng);
+        var pX = -dY, pY = dX;
+        var bTx = R.clamp(player.x + dX * guardGap + pX * blitzSide * 17, 24, R.W - 24);
+        var bTy = R.clamp(player.y + dY * guardGap + pY * blitzSide * 17, R.HOOP_Y + 20, R.HALFCOURT_Y - 14);
+        var bk = Math.min(1, dt * 6.5);
+        blitzDef.x += (bTx - blitzDef.x) * bk;
+        blitzDef.y += (bTy - blitzDef.y) * bk;
+      }
+      return true;
     }
 
     function getAllDefenders() {
@@ -393,7 +575,7 @@
     }
 
     function getDunkOpp() {
-      if (ball.flying || assistSeq || dunkSeq || scramble || env.isFinished() || !DH) return null;
+      if (!allowAct('dunk') || ball.flying || assistSeq || dunkSeq || scramble || env.isFinished() || !DH) return null;
       return DH.getOpportunity(player, getAllDefenders(), env.skills);
     }
 
@@ -460,18 +642,18 @@
       if (pullLen < PH.CANCEL_PULL_RADIUS) return null;
       var dirX = pullX / pullLen, dirY = pullY / pullLen;
       var spin = env.getSpin();
-      var tmMatch = PH.classifyShotOrPass(player, dirX, dirY, teammates, lastIntent, lastTargetTm);
+      var tmMatch = allowAct('pass') ? PH.classifyShotOrPass(player, dirX, dirY, teammates, lastIntent, lastTargetTm) : null;
       aimedTeammate = tmMatch;
 
-      if (tmMatch) {
+      if (tmMatch || (allowAct('pass') && !allowAct('shoot') && teammates.length)) {
         var defs = getAllDefenders();
         var passL = PH.computeAutoPassLaunch(player, dx, dy, teammates, defs, 145, tmMatch, lastTargetTm);
         if (!passL) return null;
         lastIntent = 'pass';
-        lastTargetTm = tmMatch;
+        lastTargetTm = tmMatch || passL.targetTm || null;
         return {
           intent: 'pass',
-          targetTm: tmMatch,
+          targetTm: lastTargetTm,
           passLaunch: passL,
           vx: passL.vx, vy: passL.vy, vz: passL.vz,
           styleId: passL.style.id,
@@ -479,6 +661,8 @@
           canBounce: passL.canBounce
         };
       }
+
+      if (!allowAct('shoot')) return null;
 
       lastIntent = 'shoot';
       lastTargetTm = null;
@@ -608,6 +792,19 @@
         }
       }
 
+      if (R.resolvePlayerSpacing) {
+        var scActors = [];
+        for (var sci = 0; sci < chasers.length; sci++) {
+          var sca = chasers[sci];
+          var sco = sca && (sca.ref || sca.obj || sca);
+          if (sco && typeof sco.x === 'number') scActors.push({ ref: sco, r: 11.5, pinned: false });
+        }
+        R.resolvePlayerSpacing(scActors, {
+          passes: 3, pad: 3.0, minDist: 25.5,
+          minX: 20, maxX: R.W - 20, minY: R.BASELINE_Y + 14, maxY: R.HALFCOURT_Y - 10
+        });
+      }
+
       scramble.vz -= R.GRAVITY * dt;
       scramble.x += scramble.vx * dt;
       scramble.y += scramble.vy * dt;
@@ -630,8 +827,18 @@
         bounceRings.push({ x: scramble.x, y: scramble.y, life: 0.8, color: '#38BDF8' });
         if (audio && audio.bounce) audio.bounce();
       }
-      scramble.x = R.clamp(scramble.x, 12, R.W - 12);
-      scramble.y = R.clamp(scramble.y, R.BASELINE_Y + 4, R.HALFCOURT_Y - 8);
+      var mScOob = R.getOutOfBounds ? R.getOutOfBounds(scramble) : null;
+      ball.x = scramble.x;
+      ball.y = scramble.y;
+      ball.z = Math.max(0, scramble.z);
+      if (mScOob) {
+        if (scramble.payload) {
+          scramble.payload.banner = 'BOLA FORA!';
+          scramble.payload.result.commentary = 'A bola saiu pela ' + mScOob.label + '!';
+        }
+        finishScramble();
+        return;
+      }
       if (looseBall && typeof looseBall.predictLanding === 'function' && scramble.z > 12 && scramble.vz !== 0) {
         var landing = looseBall.predictLanding(scramble);
         scramble.targetX = landing.x;
@@ -640,10 +847,6 @@
         scramble.targetX = R.clamp(scramble.x, 26, R.W - 26);
         scramble.targetY = R.clamp(scramble.y, R.BASELINE_Y + 14, R.HALFCOURT_Y - 12);
       }
-
-      ball.x = scramble.x;
-      ball.y = scramble.y;
-      ball.z = Math.max(0, scramble.z);
       ball.vx = scramble.vx;
       ball.vy = scramble.vy;
       ball.vz = scramble.vz;
@@ -734,11 +937,13 @@
       else env.markPassReleased && env.markPassReleased();
       ball.flying = true;
       ball.intent = launch.intent;
-      ball.shotIs3 = launch.intent === 'shoot' ? currentIs3PT() : false;
+      ball.targetTm = launch.targetTm || null;
+      ball.shotIs3 = currentIs3PT();
       ball.styleId = launch.styleId;
       ball.gravityMult = launch.gravityMult;
       ball.canBounce = launch.canBounce;
       ball.hasBounced = false;
+      ball.peakZ = 16;
       ball.x = player.x; ball.y = player.y; ball.z = 16;
       ball.vx = launch.vx; ball.vy = launch.vy; ball.vz = launch.vz;
       ball.flightTime = 0;
@@ -766,6 +971,16 @@
     canvas.addEventListener('pointerup', releaseAction);
     canvas.addEventListener('pointercancel', releaseAction);
 
+    function getScriptEvents() {
+      return {
+        aiming: Boolean(drag.active && drag.movedDist >= 6),
+        released: Boolean(ball.flying),
+        dribbled: false,
+        driving: false,
+        player: player
+      };
+    }
+
     function updateOnBallDefenders(dt) {
       var hoopAng = Math.atan2(R.HOOP_Y - player.y, R.HOOP_X - player.x);
       var dirX = Math.cos(hoopAng);
@@ -773,20 +988,29 @@
       var pX = -dirY;
       var pY = dirX;
 
-      onBallDef.phase += dt * onBallDef.speed;
-      var off = Math.sin(onBallDef.phase) * onBallDef.amp;
-      onBallDef.x = R.clamp(player.x + dirX * onBallDef.gap + pX * off, 22, R.W - 22);
-      onBallDef.y = R.clamp(player.y + dirY * onBallDef.gap + pY * off, R.HOOP_Y + 20, R.HALFCOURT_Y - 12);
+      if (onBallDef._script && R.stepScriptedActor && R.stepScriptedActor(onBallDef, dt, { minY: R.HOOP_Y + 18, maxY: R.HALFCOURT_Y - 12, events: getScriptEvents() })) {
+        // scripted defender
+      } else {
+        onBallDef.phase += dt * onBallDef.speed;
+        var off = blitzDef
+          ? (onBallDef.side * (16 + Math.sin(onBallDef.phase) * onBallDef.amp))
+          : (Math.sin(onBallDef.phase) * onBallDef.amp);
+        onBallDef.x = R.clamp(player.x + dirX * onBallDef.gap + pX * off, 22, R.W - 22);
+        onBallDef.y = R.clamp(player.y + dirY * onBallDef.gap + pY * off, R.HOOP_Y + 20, R.HALFCOURT_Y - 12);
+      }
 
       if (blitzDef) {
         blitzDef.phase += dt * blitzDef.speed;
-        var bOff = blitzDef.side * (blitzDef.amp + Math.sin(blitzDef.phase) * 4);
+        var bOff = blitzDef.side * (blitzDef.amp + Math.sin(blitzDef.phase) * 3.5);
         blitzDef.x = R.clamp(player.x + dirX * blitzDef.gap + pX * bOff, 22, R.W - 22);
         blitzDef.y = R.clamp(player.y + dirY * blitzDef.gap + pY * bOff, R.HOOP_Y + 20, R.HALFCOURT_Y - 12);
       }
     }
 
     function updateOffBallDef(df, dt) {
+      if (df._script && R.stepScriptedActor && R.stepScriptedActor(df, dt, { minY: R.HOOP_Y + 16, maxY: R.HALFCOURT_Y - 12, events: getScriptEvents() })) {
+        return;
+      }
       df.phase = (df.phase || 0) + dt * (df.speed || 1.5);
       var tx, ty;
       if (df.anchorTm) {
@@ -833,7 +1057,19 @@
           return;
         }
 
+        var mEvs = getScriptEvents();
+        var pursuedTm = (ball.flying && allowAct('pass') && PH && PH.updateTeammatePursuit)
+          ? PH.updateTeammatePursuit(teammates, ball, dt, {
+            allowShoot: allowAct('shoot'),
+            minY: R.BASELINE_Y + 16,
+            maxY: R.HALFCOURT_Y - 12
+          })
+          : null;
         teammates.forEach(function (tm) {
+          if (tm === pursuedTm) return;
+          if (tm._script && R.stepScriptedActor && R.stepScriptedActor(tm, dt, { minY: R.BASELINE_Y + 16, maxY: R.HALFCOURT_Y - 12, events: mEvs })) {
+            return;
+          }
           tm.x += tm.vx * dt;
           tm.y += tm.vy * dt;
           if (tm.x < tm.minX || tm.x > tm.maxX) {
@@ -846,8 +1082,11 @@
           }
         });
 
-        updateOnBallDefenders(dt);
-        offBallDefs.forEach(function (df) { updateOffBallDef(df, dt); });
+        if (!stepMixedDefenseAI(dt)) {
+          updateOnBallDefenders(dt);
+          offBallDefs.forEach(function (df) { updateOffBallDef(df, dt); });
+        }
+        enforceMixedSpacing();
 
         if (!ball.flying) {
           ball.x = player.x + 9;
@@ -873,30 +1112,16 @@
           ball.y += ball.vy * subDt;
           ball.vz -= R.GRAVITY * ball.gravityMult * subDt;
           ball.z += ball.vz * subDt;
+          ball.peakZ = Math.max(ball.peakZ || 0, ball.z);
           ball.spin += subDt * (ball.floorBounces > 0 ? 5 : 12);
 
           if (s === 0 && ball.intent === 'pass') {
             trail.push({ x: ball.x, y: R.projectY(ball.y, Math.max(0, ball.z)) });
             if (trail.length > 11) trail.shift();
           }
-          if (s === 0 && ball.intent === 'shoot') {
+          if (s === 0 && ball.intent !== 'pass') {
             shotTrail.push({ x: ball.x, y: R.projectY(ball.y, Math.max(0, ball.z)) });
             if (shotTrail.length > 14) shotTrail.shift();
-          }
-
-          // Real bounce pass floor bounce
-          if (ball.intent === 'pass' && ball.z <= 0) {
-            ball.z = 0;
-            if (ball.canBounce && !ball.hasBounced) {
-              ball.hasBounced = true;
-              ball.vz = Math.abs(ball.vz) * 0.85 + 65;
-              bounceRings.push({ x: ball.x, y: ball.y, life: 1.0, color: '#38BDF8' });
-              if (audio) audio.bounce();
-            } else {
-              ball.vz = 0;
-              ball.vx *= 0.80;
-              ball.vy *= 0.80;
-            }
           }
 
           // 1. Defender Block / Deflect
@@ -945,45 +1170,52 @@
             }
           }
 
-          // 2. Teammate Pass Catch -> Animated Finish Sequence
-          if (!env.isFinished() && !ball.scored && ball.intent === 'pass' && ball.flightTime > 0.08) {
+          // 2. Unified Outcome-Driven Teammate Catch (passes, lobs, AND off-target shots!)
+          if (!env.isFinished() && !ball.scored && allowAct('pass') && teammates.length && PH && PH.tryTeammateCatch) {
             var catchR = 21 + (env.skills.passing / 99) * 10 * env.energyFactor;
-            for (var tIdx = 0; tIdx < teammates.length; tIdx++) {
-              var tm = teammates[tIdx];
-              if (R.dist(ball.x, ball.y, tm.x, tm.y) <= catchR && ball.z < 68) {
-                ball.flying = false;
-                var isTrueAlley = Boolean(tm.alley && (ball.styleId === 'lob' || (!ball.hasBounced && ball.z >= 26)));
-                R.spawnBurst(env.particles, tm.x, R.projectY(tm.y, ball.z), isTrueAlley ? '#F6AE2D' : '#2EAD4B', 14);
-                env.setStatus(isTrueAlley ? '🔥 NO AR PARA O ALLEY-OOP!!' : 'Colega recebeu! A finalizar...');
+            var catchHit = PH.tryTeammateCatch(teammates, ball, {
+              origin: player,
+              allowShoot: allowAct('shoot'),
+              catchR: catchR
+            });
+            if (catchHit) {
+              ball.flying = false;
+              var tm = catchHit.teammate;
+              var plan = catchHit.plan;
+              var flashy = plan.kind === 'alley_oop' || plan.kind === 'drive_dunk';
+              R.spawnBurst(env.particles, tm.x, R.projectY(tm.y, ball.z), flashy ? '#F6AE2D' : '#2EAD4B', 14);
+              env.setStatus(plan.kind === 'alley_oop' ? '🔥 NO AR PARA O ALLEY-OOP!!' : 'Colega recebeu! A finalizar...');
 
-                assistSeq = PH.createAssistSequence({
-                  teammate: tm,
-                  isAlleyOop: isTrueAlley,
-                  isBouncePass: ball.hasBounced,
-                  wasDriveKick: false,
-                  audio: audio,
-                  particles: env.particles,
-                  triggerShake: env.triggerShake,
-                  onNetScore: function () { netRipple = 1.0; },
-                  onComplete: function (out) {
-                    env.finish(out.result, out.banner, out.color);
-                  }
-                });
-                return;
-              }
+              assistSeq = PH.createAssistSequence({
+                teammate: tm,
+                plan: plan,
+                catchZ: ball.z,
+                isAlleyOop: plan.isAlleyOop,
+                isPutback: plan.isPutback,
+                isBouncePass: ball.hasBounced,
+                wasDriveKick: false,
+                audio: audio,
+                particles: env.particles,
+                triggerShake: env.triggerShake,
+                onNetScore: function () { netRipple = 1.0; },
+                onComplete: function (out) {
+                  env.finish(out.result, out.banner, out.color);
+                }
+              });
+              return;
             }
           }
 
-          // 3. Glass Backboard Collision (shots only)
+          // 3. Glass Backboard Collision (any flying ball — outcome-driven!)
           var crossedF2B = prevY >= R.BACKBOARD_Y && ball.y < R.BACKBOARD_Y && ball.vy < 0;
-          if (ball.intent !== 'pass' && crossedF2B) {
+          if (crossedF2B) {
             var frac = (R.BACKBOARD_Y - prevY) / (ball.y - prevY);
             var hitX = prevX + (ball.x - prevX) * frac;
             var hitZ = prevZ + (ball.z - prevZ) * frac;
             if (Math.abs(hitX - R.HOOP_X) <= R.BACKBOARD_HALF_W + 3 && hitZ >= R.BACKBOARD_Z_MIN - 3 && hitZ <= R.BACKBOARD_Z_MAX + 3) {
               ball.x = hitX; ball.y = R.BACKBOARD_Y + 2.5; ball.z = hitZ;
               ball.vy = -ball.vy * 0.52; ball.vx = ball.vx * 0.68 - spin.x * 26; ball.vz *= 0.78;
-              if (Math.abs(hitX - R.HOOP_X) <= 15 && hitZ >= R.RIM_Z && hitZ <= R.RIM_Z + 26) {
+              if (allowAct('shoot') && Math.abs(hitX - R.HOOP_X) <= 15 && hitZ >= R.RIM_Z && hitZ <= R.RIM_Z + 26) {
                 var dropT = Math.max(0.22, (Math.sqrt(Math.max(0, ball.vz * ball.vz + 2 * R.GRAVITY * (ball.z - R.RIM_Z))) + ball.vz) / R.GRAVITY);
                 ball.vx = ball.vx * 0.45 + ((R.HOOP_X - ball.x) / dropT) * 0.55;
                 ball.vy = ball.vy * 0.45 + ((R.HOOP_Y - ball.y) / dropT) * 0.55;
@@ -994,8 +1226,8 @@
             }
           }
 
-          // 4. Hoop & Rim Physics (shots only)
-          if (ball.intent !== 'pass' && !ball.scored && prevZ >= R.RIM_Z && ball.z < R.RIM_Z && ball.vz < 0) {
+          // 4. Hoop & Rim Physics (any flying ball — outcome-driven!)
+          if (!ball.scored && prevZ >= R.RIM_Z && ball.z < R.RIM_Z && ball.vz < 0) {
             var rf = (R.RIM_Z - prevZ) / (ball.z - prevZ);
             var rx = prevX + (ball.x - prevX) * rf;
             var ry = prevY + (ball.y - prevY) * rf;
@@ -1003,7 +1235,7 @@
             var swishR = 8.2 + (shotSkill / 99) * 4.2 * env.energyFactor + (env.hotHand ? 0.8 : 0);
             var rimOuterR = R.RIM_RADIUS + 5.2 + (shotSkill / 99) * 2.0;
 
-            if (dH <= swishR) {
+            if (allowAct('shoot') && dH <= swishR) {
               ball.scored = true;
               ball.x = R.HOOP_X; ball.y = R.HOOP_Y;
               ball.vx *= 0.18; ball.vy *= 0.18; ball.vz = Math.max(ball.vz * 0.45, -80);
@@ -1035,39 +1267,92 @@
             }
           }
 
-          // 5. Floor / Out
-          if (ball.intent !== 'pass' && ball.z <= 0) {
-            ball.z = 0; ball.vz = Math.abs(ball.vz) * 0.5;
-            ball.vx *= 0.78; ball.vy *= 0.78;
-            if (ball.vz > 18) { ball.floorBounces += 1; if (audio) audio.bounce(); }
-            else ball.vz = 0;
-            if (!ball.scored && !env.isFinished() && ball.floorBounces >= 1) {
-              startScramble(
-                'miss',
-                {
-                  result: {
-                    success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
-                    steal: 0, rebound: 0, drive: 0, shotAttempt: true, shotIs3: Boolean(ball.shotIs3), ratingDelta: -0.35,
-                    commentary: 'Lançamento ao lado! Disputa o ressalto.'
-                  },
-                  banner: 'AO LADO!',
-                  color: '#DF2935'
-                },
-                'Lançamento ao lado! Bola solta — disputa o ressalto...'
-              );
+          // 5. Floor / Out (authentic FIBA sidelines & baseline!)
+          if (ball.z <= 0) {
+            ball.z = 0;
+            var mFloorOob = (!ball.scored && R.getOutOfBounds) ? R.getOutOfBounds(ball) : null;
+            if (mFloorOob && !env.isFinished()) {
+              ball.flying = false;
+              var mIsPassF = ball.intent === 'pass';
+              env.finish({
+                success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
+                steal: 0, rebound: 0, drive: 0,
+                turnover: mIsPassF,
+                shotAttempt: !mIsPassF,
+                shotIs3: !mIsPassF && Boolean(ball.shotIs3),
+                ratingDelta: -0.35,
+                commentary: (mIsPassF ? 'Passe fora pela ' : 'A bola saiu pela ') + mFloorOob.label + '!'
+              }, mIsPassF ? 'PASSE FORA!' : 'BOLA FORA!', '#DF2935');
               return;
             }
+            if (ball.canBounce && !ball.hasBounced) {
+              ball.hasBounced = true;
+              ball.vz = Math.abs(ball.vz) * 0.85 + 65;
+              bounceRings.push({ x: ball.x, y: ball.y, life: 1.0, color: '#38BDF8' });
+              if (audio) audio.bounce();
+            } else if (ball.intent === 'pass') {
+              if (ball.vz < -18) {
+                ball.vz = Math.abs(ball.vz) * 0.42;
+                ball.floorBounces += 1;
+                if (audio) audio.bounce();
+              } else {
+                ball.vz = 0;
+              }
+              ball.vx *= 0.965;
+              ball.vy *= 0.965;
+              if (!ball.scored && !env.isFinished() && Math.hypot(ball.vx, ball.vy) < 18 && ball.flightTime > 0.35) {
+                startScramble(
+                  'deflect',
+                  {
+                    result: {
+                      success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
+                      steal: 0, rebound: 0, drive: 0, turnover: true, ratingDelta: -0.35,
+                      commentary: 'Passe curto sem recetor! A defesa recuperou a bola solta.'
+                    },
+                    banner: 'PERDA DE BOLA!',
+                    color: '#DF2935'
+                  },
+                  'Bola solta no campo...'
+                );
+                return;
+              }
+            } else {
+              ball.vz = Math.abs(ball.vz) * 0.5;
+              ball.vx *= 0.88; ball.vy *= 0.88;
+              if (ball.vz > 18) { ball.floorBounces += 1; if (audio) audio.bounce(); }
+              else ball.vz = 0;
+              if (!ball.scored && !env.isFinished() && ball.floorBounces >= 1) {
+                startScramble(
+                  'miss',
+                  {
+                    result: {
+                      success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
+                      steal: 0, rebound: 0, drive: 0, shotAttempt: true, shotIs3: Boolean(ball.shotIs3), ratingDelta: -0.35,
+                      commentary: 'Lançamento ao lado! Disputa o ressalto.'
+                    },
+                    banner: 'AO LADO!',
+                    color: '#DF2935'
+                  },
+                  'Lançamento ao lado! Bola solta — disputa o ressalto...'
+                );
+                return;
+              }
+            }
           }
-          if (!ball.scored && !env.isFinished() && (ball.x < -10 || ball.x > R.W + 10 || ball.y < -12 || ball.y > R.H + 12 || ball.flightTime > 2.8)) {
+          var mAirOob = (!ball.scored && R.getOutOfBounds) ? R.getOutOfBounds(ball) : null;
+          if (!ball.scored && !env.isFinished() && (mAirOob || ball.flightTime > 2.8)) {
+            ball.flying = false;
+            var mIsPassOut = ball.intent === 'pass';
+            var mOobLabel = mAirOob ? mAirOob.label : 'linha final';
             env.finish({
               success: false, quality: 'miss', points: 0, made2: 0, made3: 0, assist: 0,
               steal: 0, rebound: 0, drive: 0,
-              turnover: ball.intent === 'pass',
-              shotAttempt: ball.intent !== 'pass',
-              shotIs3: ball.intent !== 'pass' && Boolean(ball.shotIs3),
+              turnover: mIsPassOut,
+              shotAttempt: !mIsPassOut,
+              shotIs3: !mIsPassOut && Boolean(ball.shotIs3),
               ratingDelta: -0.35,
-              commentary: ball.intent === 'pass' ? 'Passe demasiado longo pela linha final!' : 'Bola fora pela linha final!'
-            }, ball.intent === 'pass' ? 'PASSE FORA' : 'FORA!', '#DF2935');
+              commentary: (mIsPassOut ? 'Passe demasiado longo pela ' : 'A bola saiu pela ') + mOobLabel + '!'
+            }, mIsPassOut ? 'PASSE FORA!' : 'BOLA FORA!', '#DF2935');
             return;
           }
         }
@@ -1122,7 +1407,7 @@
         ctx.textBaseline = 'middle';
         ctx.fillText(pillTxt, 18, 18);
 
-        if (!assistSeq) {
+        if (allowAct('pass') && !assistSeq) {
           teammates.forEach(function (tm) {
             PH.drawTeammateCue(ctx, tm, clockMs, curLaunch && curLaunch.targetTm === tm && curLaunch.styleId === 'lob');
           });
@@ -1194,12 +1479,16 @@
           ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillText(
             dunkOppDraw && dunkOppDraw.mode === 'poster'
-              ? '💥 TOCA (TAP / ESPAÇO) PARA POSTERIZAR!! · ↓ LANÇAR/PASSAR'
+              ? '💥 TOCA (TAP / ESPAÇO) PARA POSTERIZAR!!' + (allowAct('shoot') && allowAct('pass') ? ' · ↓ LANÇAR/PASSAR' : (allowAct('shoot') ? ' · ↓ LANÇAR' : (allowAct('pass') ? ' · ↓ PASSAR' : '')))
               : (dunkReady
-                ? '🔥 TOCA (TAP / ESPAÇO) PARA AFUNDAR! · ↓ LANÇAR/PASSAR'
-                : (doubleTeamTrap
-                  ? 'ARRASTA: LANÇAR OU PASSAR RÁPIDO (★ / 3PT / C2)'
-                  : 'ARRASTA P/ O CESTO OU COLEGA (LOB = ★ ALLEY-OOP)')),
+                ? '🔥 TOCA (TAP / ESPAÇO) PARA AFUNDAR!' + (allowAct('shoot') && allowAct('pass') ? ' · ↓ LANÇAR/PASSAR' : (allowAct('shoot') ? ' · ↓ LANÇAR' : (allowAct('pass') ? ' · ↓ PASSAR' : '')))
+                : (!allowAct('pass')
+                  ? '↓ ARRASTA PARA LANÇAR AO CESTO!'
+                  : (!allowAct('shoot')
+                    ? '↓ ARRASTA PARA PASSAR AO COLEGA (★ / 3PT)!'
+                    : (doubleTeamTrap
+                      ? 'ARRASTA: LANÇAR OU PASSAR RÁPIDO (★ / 3PT / C2)'
+                      : 'ARRASTA P/ O CESTO OU COLEGA (LOB = ★ ALLEY-OOP)')))),
             R.W / 2, R.H - 15
           );
         }

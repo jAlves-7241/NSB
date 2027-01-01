@@ -79,7 +79,7 @@
       lineup: '5v5',
       posAffinity: { PG: 1.05, SF: 1.35, C: 0.45 },
       skillKeys: ['shooting3'],
-      params: { defendersCount: 0, spotFilter: 'corners', openTouchBonus: 2.2, aimHintMult: 1.10, extraOffense: 4, extraDefense: 3 }
+      params: { defendersCount: 0, spotFilter: 'corners', openTouchBonus: 2.2, aimHintMult: 1.10, extraOffense: 4, extraDefense: 4 }
     },
     {
       id: 'fastbreak_1v0',
@@ -155,7 +155,7 @@
       lineup: '3v3',
       posAffinity: { PG: 1.75, SF: 0.95, C: 0.65 },
       skillKeys: ['passing', 'dribbling'],
-      params: { hasScreener: true, screenCoverage: 'drop', hasHelpRead: true, guardGap: 44, defSpeedMult: 0.92, helpSpeedMult: 0.9, extraOffense: 1, extraDefense: 1 }
+      params: { hasScreener: true, screenCoverage: 'drop', hasHelpRead: true, guardGap: 44, defSpeedMult: 0.92, helpSpeedMult: 0.9, extraOffense: 0, extraDefense: 0 }
     },
     {
       id: 'read_react_offense',
@@ -227,7 +227,7 @@
       lineup: '3v3',
       posAffinity: { PG: 1.75, SF: 1.05, C: 0.65 },
       skillKeys: ['dribbling', 'passing', 'shooting2'],
-      params: { hasScreener: true, screenCoverage: 'drop', hasHelpRead: true, guardGap: 42, defSpeedMult: 0.96, extraOffense: 1, extraDefense: 1 }
+      params: { hasScreener: true, screenCoverage: 'drop', hasHelpRead: true, guardGap: 42, defSpeedMult: 0.96, extraOffense: 0, extraDefense: 0 }
     },
     {
       id: 'low_post_iso',
@@ -239,7 +239,7 @@
       lineup: '3v3',
       posAffinity: { PG: 0.55, SF: 1.25, C: 1.85 },
       skillKeys: ['shooting2', 'dribbling'],
-      params: { startZone: 'low_post', hasHelpRead: true, defSpeedMult: 0.98, chaseMult: 0.95, extraOffense: 1, extraDefense: 1 }
+      params: { startZone: 'low_post', hasHelpRead: true, defSpeedMult: 0.98, chaseMult: 0.95, extraOffense: 0, extraDefense: 0 }
     },
     {
       id: 'fastbreak_3v2',
@@ -291,7 +291,7 @@
       lineup: '4v4',
       posAffinity: { PG: 1.8, SF: 0.9, C: 0.55 },
       skillKeys: ['passing', 'dribbling'],
-      params: { hasScreener: true, screenCoverage: 'hedge', hasHelpRead: true, guardGap: 28, defSpeedMult: 1.18, helpSpeedMult: 1.18, extraOffense: 2, extraDefense: 2 }
+      params: { hasScreener: true, screenCoverage: 'blitz', hasHelpRead: true, guardGap: 28, defSpeedMult: 1.18, helpSpeedMult: 1.18, extraOffense: 1, extraDefense: 1 }
     },
     {
       id: 'triple_threat_tight',
@@ -351,7 +351,7 @@
       lineup: '3v3',
       posAffinity: { PG: 1.35, SF: 1.30, C: 0.85 },
       skillKeys: ['dribbling', 'passing', 'speed'],
-      params: { defSpeedMult: 1.04, chaseMult: 1.02, hasHelpRead: true }
+      params: { defSpeedMult: 1.04, chaseMult: 1.02, hasHelpRead: true, extraOffense: 1, extraDefense: 1 }
     },
     {
       id: 'fastbreak_1v1_euro',
@@ -399,7 +399,7 @@
       lineup: '4v4',
       posAffinity: { PG: 1.70, SF: 1.15, C: 0.60 },
       skillKeys: ['dribbling', 'passing', 'speed'],
-      params: { hasScreener: true, screenCoverage: 'hedge', hasHelpRead: true, guardGap: 28, defSpeedMult: 1.15, extraOffense: 2, extraDefense: 2 }
+      params: { hasScreener: true, screenCoverage: 'hedge', hasHelpRead: true, guardGap: 28, defSpeedMult: 1.15, extraOffense: 1, extraDefense: 1 }
     },
     {
       id: 'five_out_drive_kick',
@@ -423,7 +423,7 @@
       lineup: '5v5',
       posAffinity: { PG: 1.40, SF: 1.35, C: 1.05 },
       skillKeys: ['passing', 'shooting3', 'shooting2'],
-      params: { doubleTeamTrap: true, guardGap: 24, defSpeedMult: 1.16, extraOffense: 3, extraDefense: 3, shotClockSec: 6.5 }
+      params: { doubleTeamTrap: true, defenseScheme: 'trap_blitz', guardGap: 24, defSpeedMult: 1.16, extraOffense: 3, extraDefense: 3, shotClockSec: 6.5 }
     },
     {
       id: 'fastbreak_chase_finish',
@@ -447,7 +447,7 @@
       lineup: '4v4',
       posAffinity: { PG: 1.70, SF: 1.15, C: 0.75 },
       skillKeys: ['passing'],
-      params: { passVariant: 'skip_zone', passDefsCount: 4, defSpeedMult: 1.12 }
+      params: { passVariant: 'skip_zone', defenseScheme: 'zone_2_3', passDefsCount: 4, defSpeedMult: 1.12 }
     },
     {
       id: 'pnr_defense_fight',

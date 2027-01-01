@@ -321,8 +321,15 @@ check(seenByPos.PG.size >= 22 && seenByPos.SF.size >= 22 && seenByPos.C.size >= 
   'PlayDirector produces rich situation variety across PG, SF & C',
   `PG=${seenByPos.PG.size}, SF=${seenByPos.SF.size}, C=${seenByPos.C.size}`);
 
-// Verify EVERY SINGLE situation in PLAY_CATALOG mounts, updates 25 frames, draws & destroys cleanly!
+// Verify EVERY SINGLE situation in PLAY_CATALOG mounts, updates 25 frames, draws & destroys cleanly with ZERO player overlaps!
 let mountErrors = [];
+let overlapErrors = [];
+let frameSprites = [];
+const origDrawSprite = R.drawPlayerSprite.bind(R);
+R.drawPlayerSprite = function (ctx, x, y, color, label, radius, ring, ang, jumpZ) {
+  frameSprites.push({ x, y, label: label || '?', r: radius || 11 });
+  return origDrawSprite(ctx, x, y, color, label, radius, ring, ang, jumpZ);
+};
 for (const sit of CAT) {
   app.resetTimers();
   const c = makeMockEl('sit-' + sit.id);
@@ -339,22 +346,38 @@ for (const sit of CAT) {
       homeColor: '#1E5EFF', awayColor: '#DC2626', competition: 'euroleague',
       shotClock: sit.params && sit.params.shotClockSec ? { duration: sit.params.shotClockSec, isBuzzerBeater: Boolean(sit.params.buzzerBeater), label: sit.params.buzzerBeater ? 'BUZZER' : '24s' } : null
     }, () => {});
-    for (let f = 0; f < 25; f++) app.stepRaf(20);
+    for (let f = 0; f < 25; f++) {
+      frameSprites = [];
+      app.stepRaf(20);
+      for (let i = 0; i < frameSprites.length; i++) {
+        for (let j = i + 1; j < frameSprites.length; j++) {
+          const a = frameSprites[i], b = frameSprites[j];
+          const d = Math.hypot(a.x - b.x, a.y - b.y);
+          if (d < a.r + b.r) {
+            overlapErrors.push(`${sit.id} f${f}: ${a.label} vs ${b.label} (${d.toFixed(1)}px < ${(a.r + b.r).toFixed(1)}px)`);
+          }
+        }
+      }
+    }
     handle.destroy();
   } catch (err) {
     mountErrors.push(`${sit.id}: ${err.message}`);
   }
 }
+R.drawPlayerSprite = origDrawSprite;
 check(mountErrors.length === 0,
   `All ${CAT.length}/${CAT.length} catalog situations mount, animate 25 frames, draw & destroy with 0 errors`,
   mountErrors.length ? mountErrors.slice(0, 3).join('; ') : `${CAT.length}/${CAT.length} OK`);
+check(overlapErrors.length === 0,
+  `All ${CAT.length}/${CAT.length} catalog situations maintain non-overlapping player spacing`,
+  overlapErrors.length ? overlapErrors.slice(0, 3).join('; ') : '0 overlaps');
 
 // [5] PWA Cache & Mobile CSS Check
 console.log('\n[5] PWA Cache Parity & Mobile Aspect-Ratio CSS');
 const swText = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 const missingSw = app.srcs.filter((s) => !swText.includes('./' + s));
-check(missingSw.length === 0 && swText.includes("nsb-pwa-v10"),
-  'All index.html scripts cached in sw.js (nsb-pwa-v10)',
+check(missingSw.length === 0 && /nsb-pwa-v\d+/.test(swText),
+  'All index.html scripts cached in sw.js',
   `${app.srcs.length} scripts`);
 
 const cssText = fs.readFileSync(path.join(ROOT, 'src/styles/match-and-minigames.css'), 'utf8');

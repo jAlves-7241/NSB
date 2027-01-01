@@ -206,6 +206,705 @@
     projectY: projectY,
     buildCourtTheme: buildCourtTheme,
 
+    /**
+     * Checks whether a basketball is out of bounds according to FIBA court lines:
+     *  - On the floor (z <= 0.5): touching or crossing COURT_LEFT (12), COURT_RIGHT (328),
+     *    BASELINE_Y (44), or COURT_BOTTOM (426).
+     *  - Airborne (z > 0.5): clearly past the playable arena perimeter where no inbounds
+     *    player can catch/save it.
+     */
+    getOutOfBounds: function (ball, opts) {
+      if (!ball) return null;
+      opts = opts || {};
+      var z = typeof ball.z === 'number' ? ball.z : 0;
+      var left = COURT_LEFT;
+      var right = COURT_RIGHT;
+      var top = BASELINE_Y;
+      var bottom = (typeof opts.bottomY === 'number') ? opts.bottomY : COURT_BOTTOM;
+
+      if (z <= 0.5) {
+        if (ball.x <= left || ball.x >= right) {
+          return { side: 'sideline', label: 'linha lateral' };
+        }
+        if (ball.y <= top) {
+          return { side: 'baseline', label: 'linha final' };
+        }
+        if (ball.y >= bottom) {
+          return { side: 'backcourt', label: 'linha de fundo' };
+        }
+        return null;
+      }
+
+      var airSidePad = typeof opts.airSidePad === 'number' ? opts.airSidePad : 10;
+      var airTopPad = typeof opts.airTopPad === 'number' ? opts.airTopPad : 16;
+      var airBotPad = typeof opts.airBotPad === 'number' ? opts.airBotPad : 8;
+      if (ball.x < left - airSidePad || ball.x > right + airSidePad) {
+        return { side: 'sideline', label: 'linha lateral' };
+      }
+      if (ball.y < top - airTopPad) {
+        return { side: 'baseline', label: 'linha final' };
+      }
+      if (ball.y > bottom + airBotPad) {
+        return { side: 'backcourt', label: 'linha de fundo' };
+      }
+      return null;
+    },
+
+    /**
+     * Finds a court position near (x, y) clear of all points in `taken` (at least `minDist` apart)
+     * and satisfying an optional `isValid(cx, cy)` predicate.
+     */
+    findClearSpot: function (x, y, taken, opts) {
+      opts = opts || {};
+      var minX = typeof opts.minX === 'number' ? opts.minX : (COURT_LEFT + 14);
+      var maxX = typeof opts.maxX === 'number' ? opts.maxX : (COURT_RIGHT - 14);
+      var minY = typeof opts.minY === 'number' ? opts.minY : (BASELINE_Y + 20);
+      var maxY = typeof opts.maxY === 'number' ? opts.maxY : (HALFCOURT_Y - 18);
+      var minDist = typeof opts.minDist === 'number' ? opts.minDist : 30;
+      var isValid = typeof opts.isValid === 'function' ? opts.isValid : null;
+      var list = taken || [];
+
+      function minClearance(cx, cy) {
+        var best = 9999;
+        for (var i = 0; i < list.length; i++) {
+          var t = list[i];
+          if (!t) continue;
+          var tx = typeof t.curX === 'number' && typeof t.x !== 'number' ? t.curX : t.x;
+          var ty = typeof t.curY === 'number' && typeof t.y !== 'number' ? t.curY : t.y;
+          if (typeof tx !== 'number' || typeof ty !== 'number') continue;
+          var d = Math.hypot(cx - tx, cy - ty);
+          if (d < best) best = d;
+        }
+        return best;
+      }
+
+      var sx = clamp(x, minX, maxX);
+      var sy = clamp(y, minY, maxY);
+      if (minClearance(sx, sy) >= minDist && (!isValid || isValid(sx, sy))) {
+        return { x: sx, y: sy };
+      }
+
+      var bestSpot = { x: sx, y: sy };
+      var bestScore = -1;
+      var radii = [16, 28, 42, 58, 76, 98, 124];
+      var angles = 16;
+
+      for (var ri = 0; ri < radii.length; ri++) {
+        var rad = radii[ri];
+        for (var ai = 0; ai < angles; ai++) {
+          var ang = (Math.PI * 2 * ai) / angles;
+          var cx = clamp(sx + Math.cos(ang) * rad, minX, maxX);
+          var cy = clamp(sy + Math.sin(ang) * rad, minY, maxY);
+          var clear = minClearance(cx, cy);
+          var okPred = !isValid || isValid(cx, cy);
+          if (clear >= minDist && okPred) {
+            return { x: cx, y: cy };
+          }
+          var score = clear + (okPred ? 40 : 0) - rad * 0.08;
+          if (score > bestScore) {
+            bestScore = score;
+            bestSpot = { x: cx, y: cy };
+          }
+        }
+      }
+      return bestSpot;
+    },
+
+    /**
+     * Iterative soft-body player spacing solver so court sprites never overlap
+     * or pass through each other visually. Respects `pinned` actors and per-actor bounds.
+     */
+    resolvePlayerSpacing: function (actors, opts) {
+      if (!actors || actors.length < 2) return;
+      opts = opts || {};
+      var passes = typeof opts.passes === 'number' ? opts.passes : 3;
+      var pad = typeof opts.pad === 'number' ? opts.pad : 3.0;
+      var defaultMinDist = typeof opts.minDist === 'number' ? opts.minDist : 25.5;
+      var defMinX = typeof opts.minX === 'number' ? opts.minX : (COURT_LEFT + 12);
+      var defMaxX = typeof opts.maxX === 'number' ? opts.maxX : (COURT_RIGHT - 12);
+      var defMinY = typeof opts.minY === 'number' ? opts.minY : (BASELINE_Y + 14);
+      var defMaxY = typeof opts.maxY === 'number' ? opts.maxY : (COURT_BOTTOM - 16);
+
+      var items = [];
+      for (var i = 0; i < actors.length; i++) {
+        var a = actors[i];
+        if (!a) continue;
+        var ref = a.ref || a;
+        if (!ref) continue;
+        var useCur = Boolean(a.useCurXY);
+        var x = useCur ? ref.curX : ref.x;
+        var y = useCur ? ref.curY : ref.y;
+        if (typeof x !== 'number' || typeof y !== 'number') continue;
+        items.push({
+          ref: ref,
+          useCur: useCur,
+          x: x,
+          y: y,
+          r: typeof a.r === 'number' ? a.r : (typeof ref.r === 'number' ? ref.r : 11),
+          pinned: Boolean(a.pinned),
+          minX: typeof a.minX === 'number' ? a.minX : defMinX,
+          maxX: typeof a.maxX === 'number' ? a.maxX : defMaxX,
+          minY: typeof a.minY === 'number' ? a.minY : defMinY,
+          maxY: typeof a.maxY === 'number' ? a.maxY : defMaxY
+        });
+      }
+
+      if (items.length < 2) return;
+
+      for (var p = 0; p < passes; p++) {
+        for (i = 0; i < items.length; i++) {
+          for (var j = i + 1; j < items.length; j++) {
+            var u = items[i];
+            var v = items[j];
+            if (u.pinned && v.pinned) continue;
+            var dx = v.x - u.x;
+            var dy = v.y - u.y;
+            var d = Math.hypot(dx, dy);
+            var req = Math.max(defaultMinDist, u.r + v.r + pad);
+            if (d < req) {
+              var nx, ny;
+              if (d < 0.001) {
+                var seedAng = ((i * 7 + j * 13) % 12) * (Math.PI / 6);
+                nx = Math.cos(seedAng);
+                ny = Math.sin(seedAng);
+              } else {
+                nx = dx / d;
+                ny = dy / d;
+              }
+              var overlap = req - d;
+              if (u.pinned) {
+                v.x += nx * overlap;
+                v.y += ny * overlap;
+              } else if (v.pinned) {
+                u.x -= nx * overlap;
+                u.y -= ny * overlap;
+              } else {
+                u.x -= nx * overlap * 0.5;
+                u.y -= ny * overlap * 0.5;
+                v.x += nx * overlap * 0.5;
+                v.y += ny * overlap * 0.5;
+              }
+            }
+          }
+        }
+        for (i = 0; i < items.length; i++) {
+          var it = items[i];
+          if (!it.pinned) {
+            it.x = clamp(it.x, it.minX, it.maxX);
+            it.y = clamp(it.y, it.minY, it.maxY);
+          }
+        }
+      }
+
+      for (i = 0; i < items.length; i++) {
+        var out = items[i];
+        if (out.pinned) continue;
+        if (out.useCur) {
+          out.ref.curX = out.x;
+          out.ref.curY = out.y;
+        } else {
+          out.ref.x = out.x;
+          out.ref.y = out.y;
+        }
+      }
+    },
+
+    /**
+     * Compiles anchor waypoints into a sampled path supporting:
+     *  - Per-segment Quadratic Bézier bend (`wp.bend` perpendicular apex offset in px)
+     *  - Auto-Smooth Catmull-Rom spline (`curveMode === 'smooth'`)
+     *  - Linear straight legs (default, zero overhead)
+     */
+    buildScriptPath: function (startX, startY, rawWps, curveMode, loopMode) {
+      var anchors = [{ x: startX, y: startY, speed: null, pause: 0, bend: 0 }];
+      var list = Array.isArray(rawWps) ? rawWps : [];
+      for (var i = 0; i < list.length; i++) {
+        var w = list[i];
+        if (w && typeof w.x === 'number' && typeof w.y === 'number') {
+          anchors.push({
+            x: w.x,
+            y: w.y,
+            speed: (typeof w.speed === 'number' && w.speed > 0) ? w.speed : null,
+            pause: (typeof w.pause === 'number' && w.pause > 0) ? w.pause : 0,
+            bend: (typeof w.bend === 'number' && isFinite(w.bend)) ? clamp(w.bend, -95, 95) : 0
+          });
+        }
+      }
+      if (anchors.length < 2) return anchors;
+
+      var isSmooth = curveMode === 'smooth';
+      var isLoop = loopMode === 'loop' && anchors.length >= 3;
+      var out = [{ x: anchors[0].x, y: anchors[0].y, speed: null, pause: 0, isSub: false }];
+
+      function appendSegment(aIdx, bIdx, isClosing) {
+        var A = anchors[aIdx];
+        var B = anchors[bIdx];
+        var segLen = Math.hypot(B.x - A.x, B.y - A.y);
+        var bend = isClosing ? 0 : (B.bend || 0);
+        var useBezier = Math.abs(bend) >= 1 && segLen >= 6;
+        var useSpline = !useBezier && isSmooth && anchors.length >= 3 && segLen >= 6;
+
+        if (!useBezier && !useSpline) {
+          if (!isClosing) {
+            out.push({ x: B.x, y: B.y, speed: B.speed, pause: B.pause, isSub: false });
+          }
+          return;
+        }
+
+        var steps = clamp(Math.ceil(segLen / 16), 4, 14);
+        var maxS = isClosing ? (steps - 1) : steps;
+
+        if (useBezier) {
+          var mx = (A.x + B.x) * 0.5;
+          var my = (A.y + B.y) * 0.5;
+          var nx = -(B.y - A.y) / segLen;
+          var ny = (B.x - A.x) / segLen;
+          // Control point at 2 * bend so curve apex at u=0.5 passes EXACTLY through (mx + nx*bend, my + ny*bend)!
+          var cx = mx + nx * (bend * 2);
+          var cy = my + ny * (bend * 2);
+          for (var s = 1; s <= maxS; s++) {
+            var u = s / steps;
+            var inv = 1 - u;
+            var px = clamp(inv * inv * A.x + 2 * inv * u * cx + u * u * B.x, COURT_LEFT + 6, COURT_RIGHT - 6);
+            var py = clamp(inv * inv * A.y + 2 * inv * u * cy + u * u * B.y, BASELINE_Y + 8, COURT_BOTTOM - 10);
+            out.push({
+              x: px,
+              y: py,
+              speed: B.speed,
+              pause: (!isClosing && s === steps) ? B.pause : 0,
+              isSub: s < steps
+            });
+          }
+        } else {
+          // Catmull-Rom spline through P0, P1(A), P2(B), P3
+          var n = anchors.length;
+          var p0 = isLoop ? anchors[(aIdx - 1 + n) % n] : anchors[Math.max(0, aIdx - 1)];
+          var p1 = A;
+          var p2 = B;
+          var p3 = isLoop ? anchors[(bIdx + 1) % n] : anchors[Math.min(n - 1, bIdx + 1)];
+          for (var cs = 1; cs <= maxS; cs++) {
+            var t = cs / steps;
+            var t2 = t * t;
+            var t3 = t2 * t;
+            var sx = 0.5 * (
+              (2 * p1.x) +
+              (-p0.x + p2.x) * t +
+              (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+              (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3
+            );
+            var sy = 0.5 * (
+              (2 * p1.y) +
+              (-p0.y + p2.y) * t +
+              (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+              (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3
+            );
+            out.push({
+              x: clamp(sx, COURT_LEFT + 6, COURT_RIGHT - 6),
+              y: clamp(sy, BASELINE_Y + 8, COURT_BOTTOM - 10),
+              speed: B.speed,
+              pause: (!isClosing && cs === steps) ? B.pause : 0,
+              isSub: cs < steps
+            });
+          }
+        }
+      }
+
+      for (var seg = 0; seg < anchors.length - 1; seg++) {
+        appendSegment(seg, seg + 1, false);
+      }
+      if (isLoop && isSmooth) {
+        appendSegment(anchors.length - 1, 0, true);
+      }
+      return out;
+    },
+
+    /**
+     * Attaches declarative scripted movement (waypoints / closeout / track / static)
+     * plus activation triggers (immediate / delay / on_aim / on_release / on_dribble / on_drive / on_proximity)
+     * to any court actor.
+     */
+    attachScript: function (actor, cfg) {
+      if (!actor || !cfg) return actor;
+      var motion = cfg.motion || 'static';
+      var trigger = cfg.trigger || 'immediate';
+      var triggerDelay = typeof cfg.triggerDelay === 'number' && cfg.triggerDelay >= 0 ? cfg.triggerDelay : 0;
+      var triggerDist = typeof cfg.triggerDist === 'number' && cfg.triggerDist > 0 ? cfg.triggerDist : 95;
+      var curveMode = cfg.curve === 'smooth' ? 'smooth' : 'linear';
+      var loopMode = cfg.loop || (motion === 'closeout' ? 'once' : 'pingpong');
+      var rawWps = Array.isArray(cfg.waypoints) ? cfg.waypoints : [];
+      var wps = [];
+      for (var i = 0; i < rawWps.length; i++) {
+        var w = rawWps[i];
+        if (w && typeof w.x === 'number' && typeof w.y === 'number') {
+          wps.push({
+            x: w.x,
+            y: w.y,
+            speed: (typeof w.speed === 'number' && w.speed > 0) ? w.speed : null,
+            pause: (typeof w.pause === 'number' && w.pause > 0) ? w.pause : 0,
+            bend: (typeof w.bend === 'number' && isFinite(w.bend)) ? clamp(w.bend, -95, 95) : 0
+          });
+        }
+      }
+      var startX = typeof actor.curX === 'number' && typeof actor.x !== 'number' ? actor.curX : actor.x;
+      var startY = typeof actor.curY === 'number' && typeof actor.y !== 'number' ? actor.curY : actor.y;
+      var startsReady = (trigger === 'immediate' && triggerDelay <= 0);
+      var baseSpeed = typeof cfg.speed === 'number' && cfg.speed > 0 ? cfg.speed : (motion === 'closeout' ? 115 : 56);
+      actor.maxSpeed = baseSpeed;
+      if (typeof cfg.pursuitRadius === 'number' && cfg.pursuitRadius >= 0) {
+        actor.pursuitRadius = cfg.pursuitRadius;
+      }
+      if (typeof cfg.onReceive === 'string' && cfg.onReceive) {
+        actor.onReceive = cfg.onReceive;
+        if (cfg.onReceive === 'alley_oop') actor.alley = true;
+      }
+      var postScript = (cfg.postScript === 'ai' || cfg.postScript === 'hold')
+        ? cfg.postScript
+        : 'hold';
+      var interruptible = Boolean(cfg.interruptible);
+      var compiledPath = this.buildScriptPath(startX, startY, wps, curveMode, loopMode);
+      actor._script = {
+        motion: motion,
+        trigger: trigger,
+        triggerDelay: triggerDelay,
+        triggerDist: triggerDist,
+        postScript: postScript,
+        interruptible: interruptible,
+        conditionMet: (trigger === 'immediate' || trigger === 'delay'),
+        armedElapsed: 0,
+        triggered: startsReady,
+        speed: baseSpeed,
+        curve: curveMode,
+        loop: loopMode,
+        startX: startX,
+        startY: startY,
+        waypoints: wps,
+        path: compiledPath,
+        idx: compiledPath.length > 1 ? 1 : 0,
+        dir: 1,
+        pauseTimer: 0,
+        done: false,
+        handedOff: false,
+        expectedX: startX,
+        expectedY: startY,
+        blockedTime: 0,
+        slipSide: 1
+      };
+      actor._justHandedOff = false;
+      return actor;
+    },
+
+    /**
+     * Advances a scripted actor along its waypoints or closeout target once its trigger fires.
+     * Returns true if scripted motion (or waiting on trigger) owns the actor this frame;
+     * returns false when:
+     *   - motion is 'track'/'ai' and the trigger has fired, OR
+     *   - the script finished (sc.done) and postScript === 'ai' (smooth velocity-preserving handoff!), OR
+     *   - sc.interruptible is enabled and a live gameplay event interrupted the script.
+     */
+    stepScriptedActor: function (actor, dt, opts) {
+      if (!actor || !actor._script) return false;
+      var sc = actor._script;
+      opts = opts || {};
+      var useCur = Boolean(opts.useCurXY);
+      var x = useCur ? actor.curX : actor.x;
+      var y = useCur ? actor.curY : actor.y;
+      var ev = opts.events || {};
+
+      // Already handed off to live AI on an earlier frame
+      if (sc.handedOff) {
+        actor._justHandedOff = false;
+        return false;
+      }
+
+      // Optional early interrupt into live AI (only when explicitly enabled via toggle!)
+      if (sc.interruptible && sc.postScript === 'ai' && sc.motion !== 'static') {
+        var shouldInterrupt = Boolean(ev.forceInterrupt);
+        if (!shouldInterrupt && ev.driving && ev.player && typeof ev.player.x === 'number') {
+          if (Math.hypot(ev.player.x - x, ev.player.y - y) <= 78) {
+            shouldInterrupt = true;
+          }
+        }
+        if (!shouldInterrupt && ev.released && ev.ballTarget && Math.hypot(ev.ballTarget.x - x, ev.ballTarget.y - y) <= 72) {
+          shouldInterrupt = true;
+        }
+        if (shouldInterrupt) {
+          sc.done = true;
+          sc.handedOff = true;
+          actor._justHandedOff = true;
+          return false;
+        }
+      }
+
+      // Evaluate activation trigger latch
+      if (!sc.conditionMet) {
+        if (sc.trigger === 'immediate' || sc.trigger === 'delay') {
+          sc.conditionMet = true;
+        } else if (sc.trigger === 'on_aim' && ev.aiming) {
+          sc.conditionMet = true;
+        } else if (sc.trigger === 'on_release' && ev.released) {
+          sc.conditionMet = true;
+        } else if (sc.trigger === 'on_dribble' && ev.dribbled) {
+          sc.conditionMet = true;
+        } else if (sc.trigger === 'on_drive' && ev.driving) {
+          sc.conditionMet = true;
+        } else if (sc.trigger === 'on_proximity' && ev.player && typeof ev.player.x === 'number') {
+          if (Math.hypot(ev.player.x - x, ev.player.y - y) <= sc.triggerDist) {
+            sc.conditionMet = true;
+          }
+        }
+      }
+
+      if (sc.conditionMet && !sc.triggered) {
+        sc.armedElapsed += dt;
+        if (sc.armedElapsed >= sc.triggerDelay) {
+          sc.triggered = true;
+        }
+      }
+
+      // Hold position cleanly until trigger + delay have fired
+      if (!sc.triggered) {
+        actor.vx = 0;
+        actor.vy = 0;
+        return true;
+      }
+
+      if (sc.motion === 'track' || sc.motion === 'ai') {
+        sc.handedOff = true;
+        actor._justHandedOff = true;
+        return false;
+      }
+
+      var minX = typeof opts.minX === 'number' ? opts.minX : (COURT_LEFT + 12);
+      var maxX = typeof opts.maxX === 'number' ? opts.maxX : (COURT_RIGHT - 12);
+      var minY = typeof opts.minY === 'number' ? opts.minY : (BASELINE_Y + 14);
+      var maxY = typeof opts.maxY === 'number' ? opts.maxY : (COURT_BOTTOM - 16);
+
+      // Closeout mode: sprint directly to contest spot ~28px between player (TU) and hoop!
+      if (sc.motion === 'closeout') {
+        var pl = ev.player;
+        if (!pl || typeof pl.x !== 'number') {
+          actor.vx = 0;
+          actor.vy = 0;
+          return true;
+        }
+        var toHx = HOOP_X - pl.x;
+        var toHy = HOOP_Y - pl.y;
+        var toHLen = Math.max(1, Math.hypot(toHx, toHy));
+        var closeGap = Math.min(28, toHLen * 0.45);
+        var tx = clamp(pl.x + (toHx / toHLen) * closeGap, minX, maxX);
+        var ty = clamp(pl.y + (toHy / toHLen) * closeGap, minY, maxY);
+        var cdx = tx - x;
+        var cdy = ty - y;
+        var cdist = Math.hypot(cdx, cdy);
+        var cspd = sc.speed || 115;
+        if (cdist <= 3.0) {
+          sc.done = true;
+          if (sc.postScript === 'ai') {
+            sc.handedOff = true;
+            actor._justHandedOff = true;
+            return false;
+          }
+          actor.vx = 0;
+          actor.vy = 0;
+        } else {
+          var cstep = Math.min(cdist, cspd * dt);
+          x = clamp(x + (cdx / cdist) * cstep, minX, maxX);
+          y = clamp(y + (cdy / cdist) * cstep, minY, maxY);
+          actor.vx = (cdx / cdist) * cspd;
+          actor.vy = (cdy / cdist) * cspd;
+        }
+        if (useCur) {
+          actor.curX = x;
+          actor.curY = y;
+        } else {
+          actor.x = x;
+          actor.y = y;
+        }
+        return true;
+      }
+
+      if (sc.motion === 'static' || sc.path.length < 2) {
+        actor.vx = 0;
+        actor.vy = 0;
+        return true;
+      }
+
+      if (sc.done) {
+        if (sc.postScript === 'ai') {
+          sc.handedOff = true;
+          actor._justHandedOff = true;
+          return false;
+        }
+        actor.vx = 0;
+        actor.vy = 0;
+        return true;
+      }
+
+      // Hold cleanly during a waypoint pause
+      if (sc.pauseTimer > 0) {
+        sc.pauseTimer = Math.max(0, sc.pauseTimer - dt);
+        actor.vx = 0;
+        actor.vy = 0;
+        return true;
+      }
+
+      var tgt = sc.path[sc.idx];
+      if (!tgt) {
+        actor.vx = 0;
+        actor.vy = 0;
+        return true;
+      }
+
+      // Segment speed: use target waypoint's custom speed (or previous leg's speed when returning in pingpong)
+      var legOwner = (sc.dir < 0 && sc.idx + 1 < sc.path.length) ? sc.path[sc.idx + 1] : tgt;
+      var spd = (legOwner && typeof legOwner.speed === 'number' && legOwner.speed > 0)
+        ? legOwner.speed
+        : (sc.speed || 56);
+
+      var dx = tgt.x - x;
+      var dy = tgt.y - y;
+      var distLeft = Math.hypot(dx, dy);
+      var step = spd * dt;
+
+      // Detect external body push / off-ball screen from resolvePlayerSpacing since last frame
+      var pushDx = (typeof sc.expectedX === 'number') ? (x - sc.expectedX) : 0;
+      var pushDy = (typeof sc.expectedY === 'number') ? (y - sc.expectedY) : 0;
+      var pushMag = Math.hypot(pushDx, pushDy);
+      var ux0 = distLeft > 0.001 ? (dx / distLeft) : 0;
+      var uy0 = distLeft > 0.001 ? (dy / distLeft) : 0;
+      var pushAlong = pushDx * ux0 + pushDy * uy0;
+
+      if (pushMag > 0.35 && pushAlong < -0.15) {
+        sc.blockedTime = (sc.blockedTime || 0) + dt;
+        var pushPerp = pushDx * (-uy0) + pushDy * ux0;
+        if (Math.abs(pushPerp) > 0.25) {
+          sc.slipSide = pushPerp >= 0 ? 1 : -1;
+        } else {
+          // Head-on screen: pick slip side toward the NEXT waypoint if available!
+          var peekIdx = sc.idx + sc.dir;
+          if (sc.loop === 'loop') peekIdx = (sc.idx + 1) % sc.path.length;
+          var peekWp = (peekIdx >= 0 && peekIdx < sc.path.length) ? sc.path[peekIdx] : null;
+          if (peekWp) {
+            var toNextPerp = (peekWp.x - tgt.x) * (-uy0) + (peekWp.y - tgt.y) * ux0;
+            if (Math.abs(toNextPerp) > 1) sc.slipSide = toNextPerp >= 0 ? 1 : -1;
+          }
+        }
+      } else {
+        sc.blockedTime = Math.max(0, (sc.blockedTime || 0) - dt * 2.5);
+      }
+
+      function advanceWaypoint(snapToTarget) {
+        if (snapToTarget) {
+          x = tgt.x;
+          y = tgt.y;
+        }
+        sc.blockedTime = 0;
+        var pauseHere = (typeof tgt.pause === 'number' && tgt.pause > 0) ? tgt.pause : 0;
+        if (sc.loop === 'once') {
+          if (sc.idx < sc.path.length - 1) {
+            sc.idx += 1;
+          } else {
+            sc.done = true;
+            if (sc.postScript !== 'ai') {
+              actor.vx = 0;
+              actor.vy = 0;
+            }
+          }
+        } else if (sc.loop === 'loop') {
+          sc.idx = (sc.idx + 1) % sc.path.length;
+        } else {
+          // pingpong
+          if (sc.idx + sc.dir >= sc.path.length || sc.idx + sc.dir < 0) {
+            sc.dir = -sc.dir;
+          }
+          sc.idx = clamp(sc.idx + sc.dir, 0, sc.path.length - 1);
+        }
+        if (pauseHere > 0 && !sc.done) {
+          sc.pauseTimer = pauseHere;
+          actor.vx = 0;
+          actor.vy = 0;
+        } else {
+          var nextTgt = sc.path[sc.idx];
+          if (!sc.done && nextTgt) {
+            var nextOwner = (sc.dir < 0 && sc.idx + 1 < sc.path.length) ? sc.path[sc.idx + 1] : nextTgt;
+            var nextSpd = (nextOwner && typeof nextOwner.speed === 'number' && nextOwner.speed > 0)
+              ? nextOwner.speed
+              : (sc.speed || 56);
+            var ndx = nextTgt.x - x;
+            var ndy = nextTgt.y - y;
+            var nd = Math.max(1, Math.hypot(ndx, ndy));
+            actor.vx = (ndx / nd) * nextSpd;
+            actor.vy = (ndy / nd) * nextSpd;
+          }
+        }
+      }
+
+      // Check if player was pushed past an intermediate waypoint toward the next one (no backtracking!)
+      var hasNextWp = (sc.loop !== 'once') || (sc.idx < sc.path.length - 1);
+      var pushedPastWp = false;
+      if (hasNextWp && distLeft <= 36 && pushMag > 0.35) {
+        var nextPeekIdx = sc.loop === 'loop' ? ((sc.idx + 1) % sc.path.length) : (sc.idx + sc.dir);
+        if (nextPeekIdx < 0 || nextPeekIdx >= sc.path.length) nextPeekIdx = sc.idx - sc.dir;
+        var nextPeek = sc.path[nextPeekIdx];
+        if (nextPeek && ((x - tgt.x) * (nextPeek.x - tgt.x) + (y - tgt.y) * (nextPeek.y - tgt.y)) > 0) {
+          pushedPastWp = true;
+        }
+      }
+
+      if (distLeft <= Math.max(1.5, step)) {
+        // Normal clean arrival
+        advanceWaypoint(true);
+      } else if (hasNextWp && ((distLeft <= 32 && sc.blockedTime >= 0.12) || pushedPastWp)) {
+        // Screened/pushed near an intermediate waypoint -> keep physical post-screen position and continue straight to next waypoint!
+        advanceWaypoint(false);
+      } else if (!hasNextWp && distLeft <= 28 && sc.blockedTime >= 0.28) {
+        // Screened right on the final destination of a 'once' route -> settle cleanly instead of vibrating forever
+        sc.done = true;
+        sc.blockedTime = 0;
+        if (sc.postScript !== 'ai') {
+          actor.vx = 0;
+          actor.vy = 0;
+        }
+      } else {
+        var moveX = ux0;
+        var moveY = uy0;
+        // Mid-segment off-ball screen: smoothly slip around the screener's hip instead of stalling head-on!
+        if (sc.blockedTime > 0.04) {
+          var side = sc.slipSide || 1;
+          var slipBlend = clamp(0.45 + sc.blockedTime * 1.4, 0.45, 0.80);
+          var fwdBlend = 1 - slipBlend * 0.65;
+          var bx = ux0 * fwdBlend + (-uy0) * side * slipBlend;
+          var by = uy0 * fwdBlend + (ux0) * side * slipBlend;
+          var bLen = Math.max(0.001, Math.hypot(bx, by));
+          moveX = bx / bLen;
+          moveY = by / bLen;
+        }
+        x += moveX * step;
+        y += moveY * step;
+        actor.vx = moveX * spd;
+        actor.vy = moveY * spd;
+      }
+
+      x = clamp(x, minX, maxX);
+      y = clamp(y, minY, maxY);
+      sc.expectedX = x;
+      sc.expectedY = y;
+
+      if (useCur) {
+        actor.curX = x;
+        actor.curY = y;
+      } else {
+        actor.x = x;
+        actor.y = y;
+      }
+      if (sc.done && sc.postScript === 'ai') {
+        sc.handedOff = true;
+        actor._justHandedOff = true;
+        return false;
+      }
+      return true;
+    },
+
     setupCanvas: function (canvas) {
       var dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = W * dpr;

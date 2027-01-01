@@ -54,25 +54,54 @@
           '</div>';
       }
 
-      var isEuroGestureMode = (type === 'fastbreak' && fbVariant === '1v1_euro');
-      var dunkUnlocked = Boolean(NSB.match.dunkHelper && NSB.match.dunkHelper.isUnlocked(skills));
+      var sitActs = (sitParams.customLayout && sitParams.customLayout.actions) || sitParams.allowedActions || null;
+      function isSitActAllowed(k) {
+        return !sitActs || typeof sitActs[k] !== 'boolean' ? true : sitActs[k];
+      }
+      var isEuroGestureMode = (type === 'fastbreak' && fbVariant === '1v1_euro' && isSitActAllowed('crossover'));
+      var dunkUnlocked = Boolean(isSitActAllowed('dunk') && NSB.match.dunkHelper && NSB.match.dunkHelper.isUnlocked(skills));
+      var drivingHasSwipe = isDrivingType && (isSitActAllowed('drive') || isSitActAllowed('crossover'));
       var hasGestureHintPad = (type === 'defense' || isDrivingType || type === 'fastbreak' || (type === 'open_layup' && dunkUnlocked));
 
-      var padIcon = (type === 'defense' || isDrivingType || isEuroGestureMode)
+      var padIcon = (type === 'defense' || drivingHasSwipe || isEuroGestureMode)
         ? '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M9 8l-4 4 4 4M15 8l4 4-4 4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
         : '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="9" r="3"/><path d="M12 12v8M8 16l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-      var drivingPadHint = type === 'pick_and_roll'
-        ? '⬅➡ BLOQUEIO · ⬆ SPLIT · ↓ LANÇAR/PASSAR'
-        : '⬅➡ CROSSOVER · ⬆ PENETRAR · ↓ LANÇAR/PASSAR';
+      var drivingHintParts = [];
+      if (isSitActAllowed('crossover')) {
+        drivingHintParts.push(type === 'pick_and_roll' ? '⬅➡ BLOQUEIO' : '⬅➡ CROSSOVER');
+      }
+      if (isSitActAllowed('drive')) {
+        drivingHintParts.push(type === 'pick_and_roll' ? '⬆ SPLIT' : '⬆ PENETRAR');
+      }
+      if (isSitActAllowed('shoot') && isSitActAllowed('pass')) {
+        drivingHintParts.push('↓ LANÇAR/PASSAR');
+      } else if (isSitActAllowed('shoot')) {
+        drivingHintParts.push('↓ LANÇAR');
+      } else if (isSitActAllowed('pass')) {
+        drivingHintParts.push('↓ PASSAR');
+      }
+      var drivingPadHint = drivingHintParts.join(' · ') || '↓ ARRASTA PARA JOGAR';
+
+      var defTapActs = [];
+      if (isSitActAllowed('steal')) defTapActs.push('ROUBAR');
+      if (isSitActAllowed('block')) defTapActs.push('ABAFAR');
+      var defPadHint = 'ARRASTA: MOVER' + (defTapActs.length ? (' · TOCA: ' + defTapActs.join(' / ')) : '');
+
+      var fbPadHint = dunkUnlocked
+        ? '↓ ARRASTA: FINALIZAR · 🔥 TAP PERTO DO ARO: AFUNDAR'
+        : ((isSitActAllowed('shoot') && isSitActAllowed('pass'))
+          ? '↓ ARRASTA: LANÇAR / PASSAR'
+          : (isSitActAllowed('pass') ? '↓ ARRASTA PARA PASSAR' : '↓ ARRASTA PARA FINALIZAR'));
+
       var padSubHint = type === 'defense'
-        ? '<span id="km-thumb-hint" class="km-thumb-hint">ARRASTA: MOVER · TOCA: ROUBAR / ABAFAR</span>'
+        ? '<span id="km-thumb-hint" class="km-thumb-hint">' + defPadHint + '</span>'
         : (isDrivingType
           ? '<span id="km-thumb-hint" class="km-thumb-hint">' + drivingPadHint + '</span>'
           : (isEuroGestureMode
-            ? '<span id="km-thumb-hint" class="km-thumb-hint">⬅➡ SWIPE: EURO-STEP · ↓ ARRASTA: PULL-UP</span>'
+            ? '<span id="km-thumb-hint" class="km-thumb-hint">⬅➡ SWIPE: EURO-STEP' + (isSitActAllowed('shoot') ? ' · ↓ ARRASTA: PULL-UP' : (isSitActAllowed('pass') ? ' · ↓ ARRASTA: PASSAR' : '')) + '</span>'
             : (hasGestureHintPad
-              ? '<span id="km-thumb-hint" class="km-thumb-hint">' + (dunkUnlocked ? '↓ ARRASTA: FINALIZAR · 🔥 TAP PERTO DO ARO: AFUNDAR' : '↓ ARRASTA PARA FINALIZAR') + '</span>'
+              ? '<span id="km-thumb-hint" class="km-thumb-hint">' + fbPadHint + '</span>'
               : '')));
 
       var qTag = context.quarter > 4 ? ('OT' + (context.quarter - 4)) : ('Q' + context.quarter);
@@ -270,6 +299,13 @@
         teamFoulsMy: context.teamFoulsMy || 0,
         inBonus: Boolean(context.inBonus),
         situationParams: sitParams,
+        customLayout: sitParams.customLayout || null,
+        allowedActions: (sitParams.customLayout && sitParams.customLayout.actions) || sitParams.allowedActions || null,
+        isActionAllowed: function (actionKey) {
+          var acts = (sitParams.customLayout && sitParams.customLayout.actions) || sitParams.allowedActions;
+          if (!acts || typeof acts[actionKey] !== 'boolean') return true;
+          return acts[actionKey];
+        },
         situationLabel: badgeLabel,
         shotClock: scCfg,
         markBallReleased: function () { ballReleased = true; },

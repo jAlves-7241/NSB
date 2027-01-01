@@ -1,0 +1,2886 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>New Star Basket — Play Studio (Visual Designer & Inspector)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;0,800;0,900;1,800&family=Barlow:wght@500;600;700;800&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="src/styles/tokens.css" />
+  <link rel="stylesheet" href="src/styles/base.css" />
+  <link rel="stylesheet" href="src/styles/screens.css" />
+  <link rel="stylesheet" href="src/styles/match-and-minigames.css" />
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      background: #0B0D12;
+      color: #F1F5F9;
+      margin: 0;
+      padding: 12px;
+      font-family: var(--font-body, 'Barlow', sans-serif);
+      min-height: 100vh;
+    }
+    .ps-shell { max-width: 1460px; margin: 0 auto; }
+
+    /* Topbar */
+    .ps-topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; flex-wrap: wrap;
+      background: #141822; border: 2px solid #000; box-shadow: 4px 4px 0 #000;
+      padding: 9px 14px; margin-bottom: 12px;
+    }
+    .ps-brand {
+      display: flex; align-items: center; gap: 10px;
+      font-family: var(--font-display, 'Barlow Condensed', sans-serif);
+      font-size: 22px; font-weight: 900; letter-spacing: 0.6px; color: #FACC15;
+      text-transform: uppercase;
+    }
+    .ps-mode-switch {
+      display: inline-flex; background: #0D111A; border: 2px solid #000; padding: 2px; gap: 3px;
+    }
+    .ps-mode-btn {
+      background: transparent; color: #94A3B8; border: none; padding: 6px 14px;
+      font-family: var(--font-display); font-size: 14px; font-weight: 900;
+      letter-spacing: 0.5px; cursor: pointer; text-transform: uppercase;
+    }
+    .ps-mode-btn.active {
+      background: #F2541B; color: #FFF; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.4);
+    }
+    .ps-mode-btn.active.play-tab { background: #16A34A; }
+
+    /* Main 3-column grid */
+    .ps-grid {
+      display: grid;
+      grid-template-columns: 295px minmax(360px, 1fr) 365px;
+      gap: 12px;
+      align-items: start;
+    }
+    @media (max-width: 1180px) {
+      .ps-grid { grid-template-columns: 270px 1fr; }
+      .ps-inspector { grid-column: 1 / -1; }
+    }
+    @media (max-width: 780px) {
+      .ps-grid { grid-template-columns: 1fr; }
+    }
+
+    .ps-panel {
+      background: #141822; border: 2px solid #000; box-shadow: 4px 4px 0 #000;
+      padding: 11px;
+    }
+    .ps-section-title {
+      font-family: var(--font-display); font-size: 15px; font-weight: 900;
+      letter-spacing: 0.5px; text-transform: uppercase; color: #FACC15;
+      margin: 0 0 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    }
+
+    /* Library */
+    .ps-search {
+      width: 100%; background: #0E131D; color: #F8FAFC; border: 1.5px solid #334155;
+      padding: 6px 8px; font-size: 12.5px; font-weight: 600; margin-bottom: 8px;
+    }
+    .ps-filters { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
+    .ps-chip {
+      background: #1E2433; color: #CBD5E1; border: 1.5px solid #334155;
+      padding: 3px 7px; font-family: var(--font-display); font-size: 11.5px;
+      font-weight: 800; cursor: pointer; text-transform: uppercase;
+    }
+    .ps-chip.active { background: #F2541B; color: #FFF; border-color: #000; }
+    .ps-lib-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 8px; }
+
+    .ps-list {
+      max-height: 615px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; padding-right: 3px;
+    }
+    .ps-item {
+      background: #1B2130; border: 2px solid #2A3346; padding: 7px 9px;
+      cursor: pointer; text-align: left; color: #F1F5F9; width: 100%;
+      transition: border-color 0.08s ease;
+    }
+    .ps-item:hover { border-color: #FACC15; background: #222A3D; }
+    .ps-item.selected { border-color: #F2541B; background: #282026; box-shadow: 3px 3px 0 #000; }
+    .ps-item-head { display: flex; align-items: center; justify-content: space-between; gap: 5px; margin-bottom: 2px; }
+    .ps-item-name { font-family: var(--font-display); font-size: 14px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.3px; }
+    .ps-item-sub { font-size: 11px; color: #94A3B8; display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+    .ps-badge {
+      display: inline-block; padding: 1px 5px; font-size: 10px; font-weight: 800;
+      border: 1px solid #475569; border-radius: 2px; text-transform: uppercase;
+    }
+    .ps-badge.ok { border-color: #22C55E; color: #4ADE80; }
+    .ps-badge.warn { border-color: #EF4444; color: #FCA5A5; background: rgba(239,68,68,0.16); }
+    .ps-badge.mod { border-color: #FACC15; color: #FACC15; background: rgba(250,204,21,0.12); }
+    .ps-badge.lineup { border-color: #38BDF8; color: #38BDF8; }
+
+    /* Center Stage */
+    .ps-toolbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 6px; flex-wrap: wrap; margin-bottom: 8px;
+    }
+    .ps-tool-group { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+    .ps-tool-btn {
+      background: #1E2433; color: #E2E8F0; border: 1.5px solid #334155;
+      padding: 5px 9px; font-family: var(--font-display); font-size: 12.5px;
+      font-weight: 800; cursor: pointer; text-transform: uppercase; letter-spacing: 0.3px;
+    }
+    .ps-tool-btn:hover { border-color: #FACC15; }
+    .ps-tool-btn.active { background: #0284C7; border-color: #38BDF8; color: #FFF; }
+    .ps-tool-btn.green { background: #15803D; border-color: #22C55E; color: #FFF; }
+    .ps-tool-btn.red { background: #991B1B; border-color: #EF4444; color: #FFF; }
+    .ps-tool-btn.gold { background: #B45309; border-color: #FACC15; color: #FFF; }
+
+    .ps-overlays {
+      display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+      font-size: 11.5px; color: #CBD5E1; background: #0F131C;
+      border: 1px solid #263044; padding: 5px 8px; margin-bottom: 8px;
+    }
+    .ps-overlays label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+
+    .ps-canvas-shell {
+      display: flex; flex-direction: column; align-items: center;
+      background: #0D1017; border: 2px solid #000; padding: 10px;
+    }
+    #ps-design-canvas {
+      width: min(100%, 425px);
+      aspect-ratio: 340 / 436;
+      height: auto;
+      display: block;
+      cursor: crosshair;
+      touch-action: none;
+      border: 2px solid #2A354A;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    }
+    .ps-readout {
+      width: min(100%, 425px);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      margin-top: 7px; padding: 5px 8px;
+      background: #141925; border: 1px solid #2A354A;
+      font-size: 11.5px; font-weight: 700; color: #CBD5E1;
+    }
+    .ps-banner-note {
+      width: min(100%, 425px);
+      margin-top: 6px; padding: 6px 8px; font-size: 11px; line-height: 1.35;
+      background: rgba(56,189,248,0.10); border: 1px dashed #38BDF8; color: #BAE6FD;
+    }
+
+    /* Playtest stage */
+    .ps-playtest-wrap {
+      position: relative; width: 100%; height: 555px;
+      background: #0E1016; border: 2px solid #000; overflow: hidden; margin-bottom: 8px;
+    }
+    .ps-playtest-wrap.mobile-preview { max-width: 390px; height: 660px; margin: 0 auto 8px; }
+    .ps-playtest-wrap.mobile-preview .km-overlay { padding: 0; gap: 0; }
+    .ps-playtest-wrap.mobile-preview .km-header { padding: 6px 8px; background: #12141A; border-bottom: 2px solid var(--orange); }
+    .ps-playtest-wrap.mobile-preview .km-stage-area { flex: 0 1 auto; min-height: 0; container-type: normal; display: flex; align-items: center; justify-content: center; background: #0E1016; }
+    .ps-playtest-wrap.mobile-preview .km-court-fit { width: min(100%, calc(78cqh * 340 / 436)); height: auto; max-height: none; aspect-ratio: 340 / 436; border-left: none; border-right: none; box-shadow: none; margin: 0 auto !important; }
+    .ps-playtest-wrap.mobile-preview .km-thumb-pad { display: flex; min-height: 54px; }
+    .ps-playtest-wrap.mobile-preview .km-thumb-ring { width: 48px; height: 48px; }
+
+    .ps-log {
+      background: #0F131C; border: 1.5px solid #2A3346; padding: 7px 9px;
+      max-height: 120px; overflow-y: auto; font-size: 11.5px;
+    }
+    .ps-log-row { padding: 4px 6px; margin-bottom: 4px; background: #181E2B; border-left: 3px solid #64748B; }
+    .ps-log-row.ok { border-left-color: #22C55E; }
+    .ps-log-row.fail { border-left-color: #EF4444; }
+
+    /* Inspector Tabs */
+    .ps-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 10px; }
+    .ps-tab {
+      background: #1B2130; color: #94A3B8; border: 1.5px solid #334155;
+      padding: 6px 4px; font-family: var(--font-display); font-size: 12.5px;
+      font-weight: 900; text-transform: uppercase; cursor: pointer;
+    }
+    .ps-tab.active { background: #F2541B; color: #FFF; border-color: #000; }
+    .ps-tab-pane { display: none; }
+    .ps-tab-pane.active { display: block; }
+
+    .ps-entity-pills { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 9px; }
+    .ps-epill {
+      background: #1A2130; color: #E2E8F0; border: 1.5px solid #334155;
+      padding: 3px 7px; font-size: 11px; font-weight: 800; cursor: pointer;
+    }
+    .ps-epill.tu { border-color: #F26419; color: #FDBA74; }
+    .ps-epill.off { border-color: #2EAD4B; color: #86EFAC; }
+    .ps-epill.def { border-color: #DF2935; color: #FCA5A5; }
+    .ps-epill.ball { border-color: #FACC15; color: #FDE047; }
+    .ps-epill.active { background: #FACC15; color: #0F1722; border-color: #000; }
+
+    .ps-field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 8px; }
+    .ps-field { display: flex; flex-direction: column; gap: 3px; margin-bottom: 7px; }
+    .ps-field label { font-size: 11px; font-weight: 800; color: #94A3B8; text-transform: uppercase; letter-spacing: 0.3px; }
+    .ps-field input[type="text"],
+    .ps-field input[type="number"],
+    .ps-field select,
+    .ps-field textarea {
+      background: #0E131D; color: #F8FAFC; border: 1.5px solid #334155;
+      padding: 5px 7px; font-size: 12px; font-weight: 600; font-family: inherit;
+    }
+    .ps-field textarea { resize: vertical; min-height: 46px; }
+
+    .ps-card {
+      background: #0F131C; border: 1.5px solid #263044; padding: 8px 9px; margin-bottom: 9px;
+    }
+    .ps-card-head {
+      font-family: var(--font-display); font-size: 13px; font-weight: 900; color: #38BDF8;
+      text-transform: uppercase; margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between;
+    }
+
+    .ps-action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .ps-action-toggle {
+      display: flex; align-items: center; gap: 6px;
+      background: #171D2B; border: 1.5px solid #334155; padding: 5px 7px;
+      font-size: 11.5px; font-weight: 700; cursor: pointer;
+    }
+    .ps-action-toggle input:checked + span { color: #4ADE80; }
+
+    .ps-wp-list { display: flex; flex-direction: column; gap: 5px; max-height: 210px; overflow-y: auto; margin-top: 6px; }
+    .ps-wp-row {
+      display: flex; flex-direction: column; gap: 4px;
+      background: #171E2E; border: 1px solid #334155; padding: 5px 7px; font-size: 11px;
+    }
+    .ps-wp-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .ps-wp-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .ps-wp-controls label { display: flex; align-items: center; justify-content: space-between; gap: 4px; color: #94A3B8; font-size: 10.5px; font-weight: 700; }
+    .ps-wp-controls input {
+      width: 56px; background: #0E131D; color: #F8FAFC; border: 1px solid #475569;
+      padding: 2px 4px; font-size: 11px; font-weight: 700;
+    }
+
+    .ps-check-box {
+      background: #0D111A; border: 1.5px solid #334155; padding: 8px;
+      font-size: 11.5px; line-height: 1.45; max-height: 220px; overflow-y: auto; margin-bottom: 9px;
+    }
+    .ps-code-out {
+      width: 100%; min-height: 140px; background: #090C12; color: #A5F3FC;
+      border: 1.5px solid #334155; padding: 7px; font-family: ui-monospace, Menlo, Consolas, monospace;
+      font-size: 10.5px; line-height: 1.35;
+    }
+    .ps-toast {
+      position: fixed; right: 16px; bottom: 16px; z-index: 9999;
+      background: #16A34A; color: #FFF; border: 2px solid #000; box-shadow: 4px 4px 0 #000;
+      padding: 8px 14px; font-family: var(--font-display); font-size: 15px; font-weight: 900;
+      letter-spacing: 0.4px; opacity: 0; transform: translateY(10px);
+      transition: opacity 0.18s ease, transform 0.18s ease; pointer-events: none;
+    }
+    .ps-toast.show { opacity: 1; transform: translateY(0); }
+    .ps-toast.err { background: #DC2626; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="ps-shell">
+    <!-- TOPBAR -->
+    <div class="ps-topbar">
+      <div class="ps-brand">
+        <span>📋 PLAY STUDIO</span>
+        <span class="pill pill-orange" id="ps-count-pill">37 JOGADAS</span>
+      </div>
+
+      <div class="ps-mode-switch">
+        <button id="btn-mode-design" class="ps-mode-btn active">✏️ Design (Quadro)</button>
+        <button id="btn-mode-play" class="ps-mode-btn play-tab">▶ Testar Ao Vivo</button>
+      </div>
+
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <button id="btn-audit-all" class="btn btn-cyan btn-sm">🔍 Auditar Todas</button>
+        <button id="btn-save-catalog" class="btn btn-gold btn-sm">💾 Guardar Catálogo</button>
+        <a href="sandbox.html" class="btn btn-secondary btn-sm" style="text-decoration:none;">🧪 Sandbox</a>
+        <a href="index.html" class="btn btn-primary btn-sm" style="text-decoration:none;">← Jogo</a>
+      </div>
+    </div>
+
+    <div class="ps-grid">
+      <!-- LEFT: PLAY LIBRARY -->
+      <div class="ps-panel">
+        <div class="ps-section-title">
+          <span>Catálogo de Jogadas</span>
+          <span id="ps-health-summary" style="font-size:11px;color:#94A3B8;">—</span>
+        </div>
+
+        <input id="ps-search" class="ps-search" type="text" placeholder="Pesquisar por nome, id, modo..." />
+
+        <div class="ps-filters" id="ps-filters">
+          <button class="ps-chip active" data-f="all">Todas</button>
+          <button class="ps-chip" data-f="offense">Ataque</button>
+          <button class="ps-chip" data-f="defense">Defesa</button>
+          <button class="ps-chip" data-f="custom">Editadas</button>
+        </div>
+
+        <div class="ps-lib-actions">
+          <button id="btn-new-play" class="ps-tool-btn green">+ Nova</button>
+          <button id="btn-clone-play" class="ps-tool-btn">⧉ Clonar</button>
+          <button id="btn-delete-play" class="ps-tool-btn red">✕ Apagar</button>
+        </div>
+
+        <div class="ps-list" id="ps-list"></div>
+      </div>
+
+      <!-- CENTER: DESIGN CANVAS OR LIVE PLAYTEST -->
+      <div class="ps-panel">
+        <!-- DESIGN MODE VIEW -->
+        <div id="ps-design-view">
+          <div class="ps-toolbar">
+            <div class="ps-tool-group">
+              <button id="btn-add-off" class="ps-tool-btn green">+ Atacante</button>
+              <button id="btn-add-def" class="ps-tool-btn red">+ Defesa</button>
+              <button id="btn-tool-wp" class="ps-tool-btn" title="Clica no campo para adicionar ponto de movimento ao jogador selecionado">📍 + Waypoint</button>
+              <button id="btn-autospace" class="ps-tool-btn gold" title="Afasta automaticamente jogadores sobrepostos">✨ Auto-Espaçar</button>
+            </div>
+            <div class="ps-tool-group">
+              <button id="btn-preview-motion" class="ps-tool-btn">▶ Pré-ver Rotas</button>
+              <button id="btn-snapshot" class="ps-tool-btn" title="Recarrega posições reais do motor">↻ Snapshot</button>
+            </div>
+          </div>
+
+          <div class="ps-overlays">
+            <label><input type="checkbox" id="ov-halos" checked /> Halos 25px</label>
+            <label><input type="checkbox" id="ov-routes" checked /> Rotas/Setas</label>
+            <label><input type="checkbox" id="ov-lines" checked /> Linha Cesto</label>
+            <label><input type="checkbox" id="ov-grid" /> Grelha FIBA</label>
+            <label><input type="checkbox" id="ov-snap" /> Snap 4px</label>
+          </div>
+
+          <div class="ps-overlays hidden" id="ps-preview-simbar" style="border-color:#22C55E;background:rgba(22,163,74,0.12);">
+            <span style="font-weight:800;color:#4ADE80;">SIMULAR EVENTO:</span>
+            <button type="button" class="ps-tool-btn" data-sim-ev="aiming" style="padding:3px 7px;font-size:11px;">🎯 Aim</button>
+            <button type="button" class="ps-tool-btn" data-sim-ev="dribbled" style="padding:3px 7px;font-size:11px;">🔀 Dribble</button>
+            <button type="button" class="ps-tool-btn" data-sim-ev="driving" style="padding:3px 7px;font-size:11px;">⬆ Drive</button>
+            <button type="button" class="ps-tool-btn" data-sim-ev="released" style="padding:3px 7px;font-size:11px;">🏀 Release</button>
+            <button type="button" class="ps-tool-btn gold" id="btn-sim-reset" style="padding:3px 7px;font-size:11px;">↺ Reiniciar</button>
+          </div>
+
+          <div class="ps-canvas-shell">
+            <canvas id="ps-design-canvas" width="340" height="436"></canvas>
+            <div class="ps-readout">
+              <span id="ps-cursor-info">Arrasta jogadores, bola ou pontos · Shift+Clique = Waypoint</span>
+              <span id="ps-overlap-pill" class="ps-badge ok">0 OVERLAPS</span>
+            </div>
+            <div class="ps-banner-note" id="ps-layout-note">
+              Arrasta qualquer jogador (<b>TU</b>, atacantes verdes, defesas vermelhos), a <b>bola</b> ou pontos numerados de rota. Usa <b>Shift+Clique</b> (ou o botão <b>📍 + Waypoint</b>) para desenhar o movimento programado do jogador selecionado.
+            </div>
+          </div>
+        </div>
+
+        <!-- PLAYTEST MODE VIEW -->
+        <div id="ps-playtest-view" class="hidden">
+          <div class="ps-toolbar">
+            <div class="ps-tool-group">
+              <button id="pt-replay" class="ps-tool-btn green">↻ Repetir</button>
+              <button id="pt-mobile" class="ps-tool-btn">📱 Telemóvel</button>
+              <button id="pt-audio" class="ps-tool-btn">🔊 Som</button>
+            </div>
+            <div class="ps-tool-group" style="font-size:11.5px;">
+              <span>Skill <strong id="pt-skill-val">75</strong></span>
+              <input type="range" id="pt-skill" min="25" max="99" value="75" style="width:70px;" />
+              <span>OVR Rival <strong id="pt-opp-val">72</strong></span>
+              <input type="range" id="pt-opp" min="50" max="88" value="72" style="width:70px;" />
+            </div>
+          </div>
+
+          <div class="ps-playtest-wrap" id="ps-playtest-stage"></div>
+          <div class="ps-log" id="ps-playtest-log">
+            <div style="color:#64748B;font-style:italic;">Os resultados dos testes ao vivo aparecem aqui.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: INSPECTOR -->
+      <div class="ps-panel ps-inspector">
+        <div class="ps-tabs">
+          <button class="ps-tab active" data-tab="actor">Jogador & Rota</button>
+          <button class="ps-tab" data-tab="play">Ações & Jogada</button>
+          <button class="ps-tab" data-tab="export">Check & Export</button>
+        </div>
+
+        <!-- TAB 1: SELECTED ACTOR & SCRIPTED MOVEMENT -->
+        <div class="ps-tab-pane active" id="tab-actor">
+          <div class="ps-section-title" style="font-size:13px;">
+            <span>Entidades em Campo</span>
+            <span id="ps-lineup-live" class="ps-badge lineup">1v1</span>
+          </div>
+          <div class="ps-entity-pills" id="ps-entity-pills"></div>
+
+          <div id="ps-actor-editor"></div>
+        </div>
+
+        <!-- TAB 2: ALLOWED ACTIONS & PLAY METADATA -->
+        <div class="ps-tab-pane" id="tab-play">
+          <div class="ps-card">
+            <div class="ps-card-head">
+              <span>Ações Possíveis</span>
+              <span style="font-size:10px;color:#94A3B8;">Controlo Ao Vivo</span>
+            </div>
+            <div class="ps-action-grid" id="ps-actions-grid">
+              <label class="ps-action-toggle"><input type="checkbox" data-act="shoot" /><span>🎯 Lançar (2/3PT)</span></label>
+              <label class="ps-action-toggle"><input type="checkbox" data-act="pass" /><span>🤝 Passar</span></label>
+              <label class="ps-action-toggle"><input type="checkbox" data-act="drive" /><span>⚡ Penetrar</span></label>
+              <label class="ps-action-toggle"><input type="checkbox" data-act="crossover" /><span>🔀 Cross / Euro</span></label>
+              <label class="ps-action-toggle"><input type="checkbox" data-act="dunk" /><span>💥 Afundanço</span></label>
+              <label class="ps-action-toggle"><input type="checkbox" data-act="steal" /><span>⚡ Roubar</span></label>
+              <label class="ps-action-toggle"><input type="checkbox" data-act="block" /><span>🛡️ Abafar</span></label>
+            </div>
+          </div>
+
+          <div class="ps-card">
+            <div class="ps-card-head"><span>Definição da Jogada</span></div>
+            <div class="ps-field-grid">
+              <div class="ps-field">
+                <label>ID</label>
+                <input id="ed-id" type="text" />
+              </div>
+              <div class="ps-field">
+                <label>Lineup</label>
+                <div style="display:flex;gap:4px;">
+                  <input id="ed-lineup" type="text" style="width:100%;" />
+                  <button id="btn-sync-lineup" class="ps-tool-btn" style="padding:3px 6px;font-size:10px;" title="Sincronizar com jogadores no campo">Auto</button>
+                </div>
+              </div>
+            </div>
+            <div class="ps-field">
+              <label>Nome (Label)</label>
+              <input id="ed-label" type="text" />
+            </div>
+            <div class="ps-field">
+              <label>Descrição Curta</label>
+              <textarea id="ed-desc"></textarea>
+            </div>
+            <div class="ps-field-grid">
+              <div class="ps-field">
+                <label>Motor (baseType)</label>
+                <select id="ed-basetype">
+                  <option value="drive">drive (1v1 / Iso)</option>
+                  <option value="pick_and_roll">pick_and_roll</option>
+                  <option value="triple_threat">triple_threat</option>
+                  <option value="read_react">read_react (Misto)</option>
+                  <option value="pass">pass (Passe)</option>
+                  <option value="shoot2">shoot2 (2PT)</option>
+                  <option value="shoot3">shoot3 (3PT)</option>
+                  <option value="open_layup">open_layup</option>
+                  <option value="open_3">open_3</option>
+                  <option value="freethrow">freethrow</option>
+                  <option value="fastbreak">fastbreak</option>
+                  <option value="defense">defense</option>
+                </select>
+              </div>
+              <div class="ps-field">
+                <label>Dificuldade (Tier)</label>
+                <select id="ed-diff">
+                  <option value="1">1 · ★☆☆☆ Vantagem</option>
+                  <option value="2">2 · ★★☆☆ Média</option>
+                  <option value="3">3 · ★★★☆ Pressão</option>
+                  <option value="4">4 · ★★★★ Elite</option>
+                </select>
+              </div>
+            </div>
+            <div class="ps-field-grid">
+              <div class="ps-field">
+                <label>Categoria</label>
+                <select id="ed-cat">
+                  <option value="scoring2">scoring2</option>
+                  <option value="scoring3">scoring3</option>
+                  <option value="slashing">slashing</option>
+                  <option value="playmaking">playmaking</option>
+                  <option value="transition">transition</option>
+                  <option value="defense">defense</option>
+                  <option value="freethrow">freethrow</option>
+                </select>
+              </div>
+              <div class="ps-field">
+                <label>Shot-Clock (s, 0=off)</label>
+                <input id="ed-shotclock" type="number" step="0.5" min="0" max="24" />
+              </div>
+            </div>
+            <div class="ps-field-grid">
+              <div class="ps-field">
+                <label>Velocidade Defesa</label>
+                <input id="ed-defspd" type="number" step="0.05" min="0.5" max="1.6" />
+              </div>
+              <div class="ps-field">
+                <label>Guard Gap (px)</label>
+                <input id="ed-guardgap" type="number" step="2" min="20" max="80" />
+              </div>
+            </div>
+            <div class="ps-field-grid">
+              <div class="ps-field">
+                <label>Esquema Defensivo</label>
+                <select id="ed-def-scheme">
+                  <option value="man_to_man">Homem-a-Homem (Shell)</option>
+                  <option value="switch_all">Troca Total (Switch All)</option>
+                  <option value="zone_2_3">Zona 2-3</option>
+                  <option value="zone_3_2">Zona 3-2</option>
+                  <option value="zone_1_3_1">Zona 1-3-1</option>
+                  <option value="box_and_1">Box-and-1 (Híbrida)</option>
+                  <option value="trap_blitz">Armadilha (Trap / Blitz)</option>
+                </select>
+              </div>
+              <div class="ps-field">
+                <label>Cobertura de Bloqueio</label>
+                <select id="ed-screen-cov">
+                  <option value="auto">Auto (Leitura IA)</option>
+                  <option value="drop">Drop (Recuar)</option>
+                  <option value="over">Over (Passar por Cima)</option>
+                  <option value="under">Under (Passar por Baixo)</option>
+                  <option value="hedge">Hedge (Saltar &amp; Recuperar)</option>
+                  <option value="blitz">Blitz (Dupla no Bloqueio)</option>
+                  <option value="switch">Switch (Troca)</option>
+                  <option value="ice">Ice (Forçar Linha Lateral)</option>
+                </select>
+              </div>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:11.5px;margin-top:4px;">
+              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="ed-screener" /> Screener</label>
+              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="ed-helpread" /> Help Read</label>
+              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="ed-buzzer" /> Buzzer Beater</label>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: CHECK & EXPORT -->
+        <div class="ps-tab-pane" id="tab-export">
+          <div class="ps-card">
+            <div class="ps-card-head">
+              <span>Verificação Automática</span>
+              <button id="btn-check-one" class="ps-tool-btn" style="padding:3px 7px;font-size:11px;">▶ Testar Jogada</button>
+            </div>
+            <div class="ps-check-box" id="ps-check-output">
+              Clica em <b>▶ Testar Jogada</b> ou <b>🔍 Auditar Todas</b> para verificar sobreposições, limites da quadra e alinhamento em múltiplas simulações.
+            </div>
+          </div>
+
+          <div class="ps-card">
+            <div class="ps-card-head">
+              <span>Exportar & Guardar</span>
+              <button id="btn-copy-js" class="ps-tool-btn gold" style="padding:3px 7px;font-size:11px;">📋 Copiar JS</button>
+            </div>
+            <textarea id="ps-code-out" class="ps-code-out" readonly></textarea>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:7px;">
+              <button id="btn-dl-catalog" class="ps-tool-btn green">💾 Exportar playcatalog.js</button>
+              <button id="btn-import-json" class="ps-tool-btn">📥 Importar JSON</button>
+              <button id="btn-clear-layout" class="ps-tool-btn">🧹 Limpar Layout Custom</button>
+              <button id="btn-reset-all" class="ps-tool-btn red">↺ Repor Catálogo Original</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="ps-toast" class="ps-toast">Guardado!</div>
+
+  <!-- Namespace bootstrap -->
+  <script>
+    window.NSB = window.NSB || {
+      data: {}, core: {}, systems: {}, match: { modes: {} },
+      ui: { components: {}, screens: {}, modals: {} }
+    };
+  </script>
+
+  <!-- Exact live game scripts -->
+  <script src="src/data/leagues.js"></script>
+  <script src="src/core/audio.js"></script>
+  <script src="src/core/gamestate.js"></script>
+  <script src="src/match/courtrenderer.js"></script>
+  <script src="src/match/defense/courtgeometry.js"></script>
+  <script src="src/match/defense/steering.js"></script>
+  <script src="src/match/defense/behaviors.js"></script>
+  <script src="src/match/defense/coordinator.js"></script>
+  <script src="src/match/passhelper.js"></script>
+  <script src="src/match/dunkhelper.js"></script>
+  <script src="src/match/looseballhelper.js"></script>
+  <script src="src/match/playcatalog.js"></script>
+  <script src="src/match/playdirector.js"></script>
+  <script src="src/match/matchmodel.js"></script>
+  <script src="src/match/modes/shootingmode.js"></script>
+  <script src="src/match/modes/fastbreakmode.js"></script>
+  <script src="src/match/modes/mixedattackmode.js"></script>
+  <script src="src/match/modes/passingmode.js"></script>
+  <script src="src/match/modes/drivingmode.js"></script>
+  <script src="src/match/modes/defensemode.js"></script>
+  <script src="src/match/keymomentadapter.js"></script>
+
+  <script>
+    (function (NSB) {
+      'use strict';
+
+      var R = NSB.match.renderer;
+      var STORAGE_KEY = 'nsb_playstudio_drafts_v1';
+      var baseCatalog = JSON.parse(JSON.stringify(NSB.match.PLAY_CATALOG || []));
+      var diffMetaMap = NSB.match.PLAY_DIFFICULTY_META || {};
+
+      // Working state
+      var plays = [];
+      var editedIds = {};
+      var customIds = {};
+      var healthMap = {};
+      var activeFilter = 'all';
+      var searchText = '';
+      var selectedPlayId = null;
+      var viewMode = 'design'; // 'design' | 'playtest'
+      var selectedEntity = { kind: 'player', index: 0 }; // 'player' | 'ball' | 'offense' | 'defense'
+      var wpToolActive = false;
+      var previewActive = false;
+      var previewActors = null;
+      var previewRaf = null;
+      var previewLastTs = 0;
+      var previewSimEvents = { aiming: false, released: false, dribbled: false, driving: false };
+      var playtestHandle = null;
+      var dragState = null;
+
+      // DOM refs
+      var listEl = document.getElementById('ps-list');
+      var countPill = document.getElementById('ps-count-pill');
+      var healthSummaryEl = document.getElementById('ps-health-summary');
+      var designCanvas = document.getElementById('ps-design-canvas');
+      var dCtx = R.setupCanvas(designCanvas);
+      var cursorInfoEl = document.getElementById('ps-cursor-info');
+      var overlapPillEl = document.getElementById('ps-overlap-pill');
+      var entityPillsEl = document.getElementById('ps-entity-pills');
+      var actorEditorEl = document.getElementById('ps-actor-editor');
+      var lineupLiveEl = document.getElementById('ps-lineup-live');
+      var codeOutEl = document.getElementById('ps-code-out');
+      var checkOutEl = document.getElementById('ps-check-output');
+      var toastEl = document.getElementById('ps-toast');
+
+      function showToast(msg, isErr) {
+        toastEl.textContent = msg;
+        toastEl.className = 'ps-toast show' + (isErr ? ' err' : '');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(function () { toastEl.className = 'ps-toast'; }, 2400);
+      }
+
+      function cloneObj(o) { return JSON.parse(JSON.stringify(o)); }
+
+      function defaultActionsFor(baseType) {
+        if (baseType === 'defense') {
+          return { shoot: false, pass: false, drive: false, crossover: false, dunk: false, steal: true, block: true };
+        }
+        if (baseType === 'pass') {
+          return { shoot: false, pass: true, drive: false, crossover: false, dunk: false, steal: false, block: false };
+        }
+        if (baseType === 'shoot2' || baseType === 'shoot3' || baseType === 'open_3' || baseType === 'freethrow') {
+          return { shoot: true, pass: false, drive: false, crossover: false, dunk: false, steal: false, block: false };
+        }
+        if (baseType === 'open_layup') {
+          return { shoot: true, pass: false, drive: false, crossover: false, dunk: true, steal: false, block: false };
+        }
+        if (baseType === 'read_react') {
+          return { shoot: true, pass: true, drive: false, crossover: false, dunk: true, steal: false, block: false };
+        }
+        if (baseType === 'fastbreak') {
+          return { shoot: true, pass: true, drive: false, crossover: true, dunk: true, steal: false, block: false };
+        }
+        return { shoot: true, pass: true, drive: true, crossover: true, dunk: true, steal: false, block: false };
+      }
+
+      function loadDrafts() {
+        plays = cloneObj(baseCatalog);
+        editedIds = {};
+        customIds = {};
+        try {
+          var raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.plays) && parsed.plays.length) {
+              plays = parsed.plays;
+              editedIds = parsed.editedIds || {};
+              customIds = parsed.customIds || {};
+            }
+          }
+        } catch (_) {}
+        syncRuntimeCatalog();
+      }
+
+      function saveDrafts() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            plays: plays, editedIds: editedIds, customIds: customIds
+          }));
+        } catch (_) {}
+        syncRuntimeCatalog();
+      }
+
+      function syncRuntimeCatalog() {
+        NSB.match.PLAY_CATALOG = plays;
+        countPill.textContent = plays.length + ' JOGADAS';
+      }
+
+      function getSelectedPlay() {
+        for (var i = 0; i < plays.length; i++) {
+          if (plays[i].id === selectedPlayId) return plays[i];
+        }
+        return plays[0] || null;
+      }
+
+      function markPlayEdited(play) {
+        if (!play) return;
+        editedIds[play.id] = true;
+        saveDrafts();
+        refreshCodePreview();
+        renderLibrary();
+      }
+
+      /**
+       * Captures a live 1-frame snapshot of any stock play by mounting it off-screen
+       * and intercepting R.drawPlayerSprite & R.drawBasketball!
+       */
+      function captureLiveSnapshot(play) {
+        var sprites = [];
+        var capturedBall = null;
+        var origSprite = R.drawPlayerSprite;
+        var origBall = R.drawBasketball;
+        var origRaf = window.requestAnimationFrame;
+        var origCancel = window.cancelAnimationFrame;
+        var capturedCb = null;
+
+        R.drawPlayerSprite = function (ctx, x, y, color, label, radius) {
+          sprites.push({ x: Math.round(x), y: Math.round(y), color: color || '', label: label || '', r: radius || 11 });
+        };
+        R.drawBasketball = function (ctx, x, y, z) {
+          if (!capturedBall) capturedBall = { x: Math.round(x), y: Math.round(y), z: Math.round(z || 14) };
+        };
+        window.requestAnimationFrame = function (cb) { capturedCb = cb; return 1; };
+        window.cancelAnimationFrame = function () {};
+
+        var dummy = document.createElement('div');
+        var handle = null;
+        try {
+          var copy = cloneObj(play);
+          if (copy.params && copy.params.customLayout) delete copy.params.customLayout;
+          handle = NSB.match.keyMomentAdapter.mount(dummy, {
+            type: copy.baseType,
+            situation: copy,
+            difficulty: copy.difficulty,
+            difficultyMeta: diffMetaMap[copy.difficulty] || diffMetaMap[2],
+            playerSkills: { shooting2: 75, shooting3: 75, passing: 75, dribbling: 75, defense: 75, speed: 75 },
+            energy: 88, opponentRating: 72, quarter: 3, clock: '4:00', clutch: copy.difficulty >= 4,
+            homeShort: 'BAL', awayShort: 'DRA', homeScore: 70, awayScore: 70,
+            homeColor: '#F2541B', awayColor: '#1D4ED8', competition: 'club'
+          }, function () {});
+          if (capturedCb) capturedCb(performance.now());
+        } catch (err) {
+          console.warn('Snapshot error:', err);
+        } finally {
+          if (handle && handle.destroy) handle.destroy();
+          R.drawPlayerSprite = origSprite;
+          R.drawBasketball = origBall;
+          window.requestAnimationFrame = origRaf;
+          window.cancelAnimationFrame = origCancel;
+        }
+
+        var isDef = play.baseType === 'defense';
+        var tu = null;
+        var offense = [];
+        var defense = [];
+
+        sprites.forEach(function (s, idx) {
+          var col = String(s.color).toLowerCase();
+          if (s.label === 'TU') {
+            tu = { x: s.x, y: s.y, label: 'TU' };
+            return;
+          }
+          var isRed = col.indexOf('df2935') !== -1 || col.indexOf('b91c1c') !== -1 || col.indexOf('991b1b') !== -1 || col.indexOf('ef4444') !== -1;
+          var isBlue = col.indexOf('1d4ed8') !== -1 || col.indexOf('24a0ed') !== -1 || col.indexOf('475569') !== -1;
+
+          if (isDef) {
+            if (isRed) {
+              offense.push({
+                id: 'off_' + (offense.length + 1),
+                label: s.label || ('A' + (offense.length + 1)),
+                x: s.x, y: s.y, alley: false,
+                role: offense.length === 0 ? 'ballhandler' : 'cutter',
+                motion: offense.length === 0 ? 'track' : 'static',
+                speed: 58, loop: 'pingpong', waypoints: []
+              });
+            } else {
+              defense.push({
+                id: 'def_' + (defense.length + 1),
+                label: s.label || (isBlue ? 'COL' : 'AJD'),
+                x: s.x, y: s.y,
+                role: 'help', motion: 'static', speed: 52, loop: 'pingpong', waypoints: []
+              });
+            }
+          } else {
+            if (isRed) {
+              var role = 'roam';
+              if (s.label === 'DEF' || defense.length === 0) role = 'onball';
+              else if (s.label === 'AJD') role = 'help';
+              else if (s.label === 'BIG') role = (play.params && play.params.screenCoverage === 'hedge') ? 'hedge' : 'drop';
+              else if (s.label === 'BLZ') role = 'hedge';
+              defense.push({
+                id: 'def_' + (defense.length + 1),
+                label: s.label || ('D' + (defense.length + 1)),
+                x: s.x, y: s.y,
+                role: role,
+                motion: role === 'onball' ? 'track' : 'static',
+                speed: 54, loop: 'pingpong', waypoints: []
+              });
+            } else {
+              var oRole = s.label === 'SCR' ? 'screener' : (s.label === '3PT' ? 'spacer' : 'cutter');
+              offense.push({
+                id: 'off_' + (offense.length + 1),
+                label: s.label || ('C' + (offense.length + 1)),
+                x: s.x, y: s.y,
+                alley: s.label === '★',
+                onReceive: 'auto',
+                role: oRole,
+                motion: 'static',
+                speed: 58, loop: 'pingpong', waypoints: []
+              });
+            }
+          }
+        });
+
+        if (!tu) tu = { x: 170, y: isDef ? 196 : 226, label: 'TU' };
+
+        var ballHolder = isDef ? (offense.length ? 'offense:0' : 'free') : 'player';
+        var ballX = capturedBall ? capturedBall.x : tu.x;
+        var ballY = capturedBall ? capturedBall.y : tu.y;
+
+        return {
+          player: tu,
+          ball: { holder: ballHolder, x: ballX, y: ballY, z: 14 },
+          actions: defaultActionsFor(play.baseType),
+          offense: offense,
+          defense: defense,
+          _fromSnapshot: true
+        };
+      }
+
+      // Ephemeral preview layout cache for stock plays (until user edits them)
+      var snapshotCache = {};
+
+      function getWorkingLayout(play, forceCreateCustom) {
+        if (!play) return null;
+        if (!play.params) play.params = {};
+        if (play.params.customLayout) return play.params.customLayout;
+        if (!snapshotCache[play.id]) {
+          snapshotCache[play.id] = captureLiveSnapshot(play);
+        }
+        if (forceCreateCustom) {
+          var promoted = cloneObj(snapshotCache[play.id]);
+          delete promoted._fromSnapshot;
+          play.params.customLayout = promoted;
+          markPlayEdited(play);
+          return play.params.customLayout;
+        }
+        return snapshotCache[play.id];
+      }
+
+      function computeBallPos(layout) {
+        if (!layout || !layout.ball) return { x: 170, y: 220, z: 14 };
+        var h = layout.ball.holder || 'player';
+        if (h === 'player' && layout.player) {
+          return { x: layout.player.x + 10, y: layout.player.y - 3, z: layout.ball.z || 14 };
+        }
+        if (h.indexOf('offense:') === 0) {
+          var oi = parseInt(h.split(':')[1], 10);
+          var o = layout.offense && layout.offense[oi];
+          if (o) return { x: o.x + 10, y: o.y - 3, z: layout.ball.z || 14 };
+        }
+        if (h.indexOf('defense:') === 0) {
+          var di = parseInt(h.split(':')[1], 10);
+          var d = layout.defense && layout.defense[di];
+          if (d) return { x: d.x + 10, y: d.y - 3, z: layout.ball.z || 14 };
+        }
+        return { x: layout.ball.x, y: layout.ball.y, z: layout.ball.z || 14 };
+      }
+
+      function collectAllCourtActors(layout, isDefensePlay) {
+        var arr = [];
+        if (!layout) return arr;
+        arr.push({ kind: 'player', index: 0, ref: layout.player, r: 12, color: isDefensePlay ? '#24A0ED' : '#F26419', label: layout.player.label || 'TU' });
+        (layout.offense || []).forEach(function (o, i) {
+          arr.push({ kind: 'offense', index: i, ref: o, r: 11.5, color: isDefensePlay ? '#DF2935' : '#2EAD4B', label: o.label || ('C' + (i + 1)) });
+        });
+        (layout.defense || []).forEach(function (d, i) {
+          arr.push({ kind: 'defense', index: i, ref: d, r: 11, color: isDefensePlay ? '#1D4ED8' : '#DF2935', label: d.label || ('D' + (i + 1)) });
+        });
+        return arr;
+      }
+
+      function computeDesignOverlaps(actors) {
+        var pairs = [];
+        for (var i = 0; i < actors.length; i++) {
+          for (var j = i + 1; j < actors.length; j++) {
+            var a = actors[i], b = actors[j];
+            var d = Math.hypot(a.ref.x - b.ref.x, a.ref.y - b.ref.y);
+            var minReq = Math.max(25, a.r + b.r + 2);
+            if (d < minReq) pairs.push({ a: a, b: b, dist: d, req: minReq });
+          }
+        }
+        return pairs;
+      }
+
+      // =====================================================================
+      // DESIGN CANVAS RENDERING
+      // =====================================================================
+      function drawDesignCanvas() {
+        var play = getSelectedPlay();
+        if (!play) return;
+        var layout = previewActive && previewActors ? previewActors : getWorkingLayout(play, false);
+        var isDef = play.baseType === 'defense';
+        var showHalos = document.getElementById('ov-halos').checked;
+        var showRoutes = document.getElementById('ov-routes').checked;
+        var showLines = document.getElementById('ov-lines').checked;
+        var showGrid = document.getElementById('ov-grid').checked;
+
+        R.drawHalfCourt(dCtx, R.buildCourtTheme({ competition: 'club', homeColor: '#1E3A5F', homeShort: 'STUDIO' }));
+
+        // Optional FIBA meter grid overlay
+        if (showGrid) {
+          dCtx.save();
+          dCtx.strokeStyle = 'rgba(255,255,255,0.12)';
+          dCtx.lineWidth = 1;
+          var step = R.PX_PER_METER || 21;
+          for (var gx = R.HOOP_X % step; gx < R.W; gx += step) {
+            dCtx.beginPath(); dCtx.moveTo(gx, R.BASELINE_Y); dCtx.lineTo(gx, R.COURT_BOTTOM); dCtx.stroke();
+          }
+          for (var gy = R.BASELINE_Y; gy < R.COURT_BOTTOM; gy += step) {
+            dCtx.beginPath(); dCtx.moveTo(R.COURT_LEFT, gy); dCtx.lineTo(R.COURT_RIGHT, gy); dCtx.stroke();
+          }
+          dCtx.restore();
+        }
+
+        var actors = collectAllCourtActors(layout, isDef);
+        var overlaps = computeDesignOverlaps(actors);
+
+        // Update overlap badge
+        if (overlaps.length === 0) {
+          overlapPillEl.className = 'ps-badge ok';
+          overlapPillEl.textContent = '0 OVERLAPS ✓';
+        } else {
+          overlapPillEl.className = 'ps-badge warn';
+          overlapPillEl.textContent = overlaps.length + ' OVERLAP' + (overlaps.length > 1 ? 'S' : '') + ' (' + overlaps[0].dist.toFixed(0) + 'px)';
+        }
+
+        // Shot line from ball-handler to hoop + pass lanes
+        if (showLines) {
+          var ballPos = computeBallPos(layout);
+          dCtx.save();
+          dCtx.strokeStyle = 'rgba(250, 204, 21, 0.25)';
+          dCtx.lineWidth = 1.6;
+          dCtx.setLineDash([5, 4]);
+          dCtx.beginPath();
+          dCtx.moveTo(layout.player.x, layout.player.y);
+          dCtx.lineTo(R.HOOP_X, R.HOOP_Y);
+          dCtx.stroke();
+          (layout.offense || []).forEach(function (o) {
+            dCtx.strokeStyle = 'rgba(74, 222, 128, 0.20)';
+            dCtx.beginPath();
+            dCtx.moveTo(ballPos.x, ballPos.y);
+            dCtx.lineTo(o.x, o.y);
+            dCtx.stroke();
+          });
+          dCtx.restore();
+        }
+
+        // Scripted movement routes, closeout lines, proximity trigger circles & draggable waypoints
+        if (showRoutes) {
+          function drawRoute(actor, color, isSel) {
+            var ox = (previewActive && actor._originX !== undefined) ? actor._originX : actor.x;
+            var oy = (previewActive && actor._originY !== undefined) ? actor._originY : actor.y;
+
+            // Proximity trigger radius visual
+            if (actor.trigger === 'on_proximity') {
+              var trDist = typeof actor.triggerDist === 'number' ? actor.triggerDist : 95;
+              dCtx.save();
+              dCtx.strokeStyle = isSel ? 'rgba(250, 204, 21, 0.72)' : 'rgba(245, 158, 11, 0.35)';
+              dCtx.lineWidth = isSel ? 1.8 : 1.1;
+              dCtx.setLineDash([4, 4]);
+              dCtx.beginPath();
+              dCtx.arc(ox, oy, trDist, 0, Math.PI * 2);
+              dCtx.stroke();
+              dCtx.restore();
+            }
+
+            // Closeout target arrow directly to TU's shot-line contest spot!
+            if (actor.motion === 'closeout' && layout.player) {
+              var cHx = R.HOOP_X - layout.player.x;
+              var cHy = R.HOOP_Y - layout.player.y;
+              var cHl = Math.max(1, Math.hypot(cHx, cHy));
+              var cGap = Math.min(28, cHl * 0.45);
+              var cTx = R.clamp(layout.player.x + (cHx / cHl) * cGap, 22, R.W - 22);
+              var cTy = R.clamp(layout.player.y + (cHy / cHl) * cGap, R.BASELINE_Y + 14, R.COURT_BOTTOM - 16);
+              dCtx.save();
+              dCtx.strokeStyle = isSel ? '#FACC15' : '#FB923C';
+              dCtx.globalAlpha = isSel ? 0.95 : 0.72;
+              dCtx.lineWidth = isSel ? 2.5 : 1.8;
+              dCtx.setLineDash([5, 3]);
+              dCtx.beginPath();
+              dCtx.moveTo(actor.x, actor.y);
+              dCtx.lineTo(cTx, cTy);
+              dCtx.stroke();
+              dCtx.setLineDash([]);
+              var cAng = Math.atan2(cTy - actor.y, cTx - actor.x);
+              dCtx.fillStyle = isSel ? '#FACC15' : '#FB923C';
+              dCtx.beginPath();
+              dCtx.moveTo(cTx, cTy);
+              dCtx.lineTo(cTx - Math.cos(cAng - 0.5) * 7, cTy - Math.sin(cAng - 0.5) * 7);
+              dCtx.lineTo(cTx - Math.cos(cAng + 0.5) * 7, cTy - Math.sin(cAng + 0.5) * 7);
+              dCtx.closePath();
+              dCtx.fill();
+              dCtx.strokeStyle = '#FB923C';
+              dCtx.lineWidth = 1.6;
+              dCtx.beginPath();
+              dCtx.arc(cTx, cTy, 7, 0, Math.PI * 2);
+              dCtx.stroke();
+              dCtx.restore();
+            }
+
+            var wps = actor.waypoints || [];
+            if (!wps.length) return;
+            var pts = [{ x: ox, y: oy }].concat(wps);
+            var sampled = R.buildScriptPath
+              ? R.buildScriptPath(ox, oy, wps, actor.curve || 'linear', actor.loop || 'pingpong')
+              : pts;
+
+            dCtx.save();
+            dCtx.strokeStyle = isSel ? '#FACC15' : color;
+            dCtx.globalAlpha = isSel ? 0.95 : 0.62;
+            dCtx.lineWidth = isSel ? 2.6 : 1.8;
+            dCtx.setLineDash([5, 4]);
+            dCtx.beginPath();
+            dCtx.moveTo(sampled[0].x, sampled[0].y);
+            for (var k = 1; k < sampled.length; k++) dCtx.lineTo(sampled[k].x, sampled[k].y);
+            if (actor.loop === 'loop' && sampled.length > 2) dCtx.lineTo(sampled[0].x, sampled[0].y);
+            dCtx.stroke();
+            dCtx.setLineDash([]);
+
+            // Arrowheads, draggable Bézier curve handles, segment speed tags, pause rings & numbered waypoint circles
+            for (var wi = 1; wi < pts.length; wi++) {
+              var p0 = pts[wi - 1], p1 = pts[wi];
+              var wpData = wps[wi - 1] || {};
+              var segBend = (typeof wpData.bend === 'number' && isFinite(wpData.bend)) ? wpData.bend : 0;
+              var segLen = Math.max(1, Math.hypot(p1.x - p0.x, p1.y - p0.y));
+              var segMx = (p0.x + p1.x) * 0.5;
+              var segMy = (p0.y + p1.y) * 0.5;
+              var segNx = -(p1.y - p0.y) / segLen;
+              var segNy = (p1.x - p0.x) / segLen;
+              var apexX = segMx + segNx * segBend;
+              var apexY = segMy + segNy * segBend;
+
+              // Arrowhead tangent follows the actual sampled curve (both Bézier bend & Catmull-Rom spline!)
+              var ctrlX = segMx + segNx * (segBend * 2);
+              var ctrlY = segMy + segNy * (segBend * 2);
+              var ang = Math.abs(segBend) >= 1
+                ? Math.atan2(p1.y - ctrlY, p1.x - ctrlX)
+                : Math.atan2(p1.y - p0.y, p1.x - p0.x);
+              if (Math.abs(segBend) < 1 && actor.curve === 'smooth' && sampled.length > 2) {
+                for (var si = 1; si < sampled.length; si++) {
+                  if (!sampled[si].isSub && Math.hypot(sampled[si].x - p1.x, sampled[si].y - p1.y) < 1.5) {
+                    ang = Math.atan2(sampled[si].y - sampled[si - 1].y, sampled[si].x - sampled[si - 1].x);
+                    break;
+                  }
+                }
+              }
+              var tipX = p1.x - Math.cos(ang) * 9;
+              var tipY = p1.y - Math.sin(ang) * 9;
+              dCtx.fillStyle = isSel ? '#FACC15' : color;
+              dCtx.beginPath();
+              dCtx.moveTo(tipX, tipY);
+              dCtx.lineTo(tipX - Math.cos(ang - 0.5) * 6, tipY - Math.sin(ang - 0.5) * 6);
+              dCtx.lineTo(tipX - Math.cos(ang + 0.5) * 6, tipY - Math.sin(ang + 0.5) * 6);
+              dCtx.closePath();
+              dCtx.fill();
+
+              // Draggable diamond curve handle on selected actor's legs (drag to bend any leg!)
+              if (isSel && !previewActive && segLen >= 18) {
+                if (Math.abs(segBend) >= 1) {
+                  dCtx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+                  dCtx.lineWidth = 1;
+                  dCtx.setLineDash([2, 2]);
+                  dCtx.beginPath();
+                  dCtx.moveTo(segMx, segMy);
+                  dCtx.lineTo(apexX, apexY);
+                  dCtx.stroke();
+                  dCtx.setLineDash([]);
+                }
+                dCtx.fillStyle = Math.abs(segBend) >= 1 ? '#FACC15' : '#0F1722';
+                dCtx.strokeStyle = Math.abs(segBend) >= 1 ? '#0F1722' : '#38BDF8';
+                dCtx.lineWidth = 1.6;
+                dCtx.beginPath();
+                dCtx.moveTo(apexX, apexY - 5);
+                dCtx.lineTo(apexX + 5, apexY);
+                dCtx.lineTo(apexX, apexY + 5);
+                dCtx.lineTo(apexX - 5, apexY);
+                dCtx.closePath();
+                dCtx.fill();
+                dCtx.stroke();
+              }
+
+              // Custom segment speed label near curve apex when selected
+              if (isSel && typeof wpData.speed === 'number' && wpData.speed > 0) {
+                var smx = apexX;
+                var smy = apexY - 12;
+                dCtx.fillStyle = 'rgba(15,23,34,0.88)';
+                dCtx.fillRect(smx - 16, smy - 6, 32, 11);
+                dCtx.fillStyle = '#38BDF8';
+                dCtx.font = 'bold 7px sans-serif';
+                dCtx.textAlign = 'center';
+                dCtx.textBaseline = 'middle';
+                dCtx.fillText(Math.round(wpData.speed) + 'px/s', smx, smy);
+              }
+
+              // Outer golden ring if waypoint has a pause!
+              var hasPause = typeof wpData.pause === 'number' && wpData.pause > 0;
+              if (hasPause) {
+                dCtx.strokeStyle = '#FACC15';
+                dCtx.lineWidth = 1.6;
+                dCtx.setLineDash([2, 2]);
+                dCtx.beginPath();
+                dCtx.arc(p1.x, p1.y, (isSel ? 12 : 9.5), 0, Math.PI * 2);
+                dCtx.stroke();
+                dCtx.setLineDash([]);
+              }
+
+              dCtx.fillStyle = '#0F1722';
+              dCtx.strokeStyle = isSel ? '#FACC15' : color;
+              dCtx.lineWidth = 2;
+              dCtx.beginPath();
+              dCtx.arc(p1.x, p1.y, isSel ? 8.5 : 6.5, 0, Math.PI * 2);
+              dCtx.fill();
+              dCtx.stroke();
+
+              dCtx.fillStyle = '#FFFFFF';
+              dCtx.font = 'bold 8px sans-serif';
+              dCtx.textAlign = 'center';
+              dCtx.textBaseline = 'middle';
+              dCtx.fillText(String(wi), p1.x, p1.y + 0.5);
+
+              if (hasPause && isSel) {
+                dCtx.fillStyle = 'rgba(15,23,34,0.92)';
+                dCtx.fillRect(p1.x - 15, p1.y + 11, 30, 11);
+                dCtx.strokeStyle = '#FACC15';
+                dCtx.lineWidth = 1;
+                dCtx.strokeRect(p1.x - 15, p1.y + 11, 30, 11);
+                dCtx.fillStyle = '#FDE047';
+                dCtx.font = 'bold 7px sans-serif';
+                dCtx.fillText('⏸' + wpData.pause.toFixed(1) + 's', p1.x, p1.y + 16.5);
+              }
+            }
+            dCtx.restore();
+          }
+
+          (layout.offense || []).forEach(function (o, i) {
+            drawRoute(o, isDef ? '#F87171' : '#4ADE80', selectedEntity.kind === 'offense' && selectedEntity.index === i);
+          });
+          (layout.defense || []).forEach(function (d, i) {
+            drawRoute(d, isDef ? '#60A5FA' : '#F87171', selectedEntity.kind === 'defense' && selectedEntity.index === i);
+          });
+
+          // Predictive screen-collision & deflected-route overlay (static editor view!)
+          if (!previewActive) {
+            var pred = getPredictedContacts(play, layout);
+            if (pred && pred.deflectedPaths) {
+              pred.deflectedPaths.forEach(function (dp) {
+                if (dp.pts.length < 2) return;
+                dCtx.save();
+                dCtx.strokeStyle = 'rgba(251, 146, 60, 0.85)';
+                dCtx.lineWidth = 2;
+                dCtx.setLineDash([3, 3]);
+                dCtx.beginPath();
+                dCtx.moveTo(dp.pts[0].x, dp.pts[0].y);
+                for (var pi = 1; pi < dp.pts.length; pi++) dCtx.lineTo(dp.pts[pi].x, dp.pts[pi].y);
+                dCtx.stroke();
+                dCtx.setLineDash([]);
+                dCtx.restore();
+              });
+            }
+            if (pred && pred.contacts && pred.contacts.length) {
+              pred.contacts.forEach(function (c) {
+                dCtx.save();
+                dCtx.fillStyle = 'rgba(245, 158, 11, 0.22)';
+                dCtx.strokeStyle = '#F59E0B';
+                dCtx.lineWidth = 1.8;
+                dCtx.beginPath();
+                dCtx.arc(c.x, c.y, 13, 0, Math.PI * 2);
+                dCtx.fill();
+                dCtx.stroke();
+
+                var lbl = '💥' + c.t.toFixed(1) + 's';
+                var bw = Math.max(32, lbl.length * 5.2 + 6);
+                dCtx.fillStyle = 'rgba(15, 23, 34, 0.94)';
+                dCtx.fillRect(c.x - bw / 2, c.y - 21, bw, 12);
+                dCtx.strokeStyle = '#F59E0B';
+                dCtx.lineWidth = 1;
+                dCtx.strokeRect(c.x - bw / 2, c.y - 21, bw, 12);
+                dCtx.fillStyle = '#FCD34D';
+                dCtx.font = 'bold 7px sans-serif';
+                dCtx.textAlign = 'center';
+                dCtx.textBaseline = 'middle';
+                dCtx.fillText(lbl, c.x, c.y - 15);
+                dCtx.restore();
+              });
+            }
+          }
+        }
+
+        // Spacing halos (25px clearance check!)
+        if (showHalos) {
+          var badSet = {};
+          overlaps.forEach(function (ov) {
+            badSet[ov.a.kind + ':' + ov.a.index] = true;
+            badSet[ov.b.kind + ':' + ov.b.index] = true;
+          });
+          actors.forEach(function (a) {
+            var isBad = Boolean(badSet[a.kind + ':' + a.index]);
+            dCtx.save();
+            dCtx.strokeStyle = isBad ? 'rgba(239, 68, 68, 0.92)' : 'rgba(255, 255, 255, 0.22)';
+            dCtx.fillStyle = isBad ? 'rgba(239, 68, 68, 0.16)' : 'transparent';
+            dCtx.lineWidth = isBad ? 2.2 : 1.1;
+            dCtx.setLineDash([3, 3]);
+            dCtx.beginPath();
+            dCtx.arc(a.ref.x, a.ref.y, 13, 0, Math.PI * 2);
+            if (isBad) dCtx.fill();
+            dCtx.stroke();
+            dCtx.restore();
+          });
+          overlaps.forEach(function (ov) {
+            var mx = (ov.a.ref.x + ov.b.ref.x) * 0.5;
+            var my = (ov.a.ref.y + ov.b.ref.y) * 0.5;
+            dCtx.save();
+            dCtx.strokeStyle = '#EF4444';
+            dCtx.lineWidth = 2;
+            dCtx.beginPath();
+            dCtx.moveTo(ov.a.ref.x, ov.a.ref.y);
+            dCtx.lineTo(ov.b.ref.x, ov.b.ref.y);
+            dCtx.stroke();
+            dCtx.fillStyle = '#EF4444';
+            dCtx.fillRect(mx - 18, my - 8, 36, 14);
+            dCtx.fillStyle = '#FFF';
+            dCtx.font = 'bold 8px sans-serif';
+            dCtx.textAlign = 'center';
+            dCtx.textBaseline = 'middle';
+            dCtx.fillText(ov.dist.toFixed(0) + 'px!', mx, my - 1);
+            dCtx.restore();
+          });
+        }
+
+        // Draw all player sprites (+ compact trigger & onReceive badges!)
+        var TRIG_BADGES = {
+          delay: '⏱',
+          on_aim: '🎯AIM',
+          on_release: '🏀REL',
+          on_dribble: '🔀DRB',
+          on_drive: '⬆DRV',
+          on_proximity: '📏PRX'
+        };
+        var RECV_BADGES = {
+          shoot: { txt: '🎯SHOT', col: '#38BDF8' },
+          drive_dunk: { txt: '💥DUNK', col: '#F6AE2D' },
+          drive_layup: { txt: '🏀LAY', col: '#4ADE80' },
+          alley_oop: { txt: '✈️OOP', col: '#FACC15' }
+        };
+        actors.forEach(function (a) {
+          var isSel = selectedEntity.kind === a.kind && selectedEntity.index === a.index;
+          var ring = isSel ? '#FACC15' : (a.ref.alley ? '#F6AE2D' : null);
+          var facing = Math.atan2(R.HOOP_Y - a.ref.y, R.HOOP_X - a.ref.x);
+          R.drawPlayerSprite(dCtx, a.ref.x, a.ref.y, a.color, a.label, a.r, ring, facing, 0);
+          if (a.kind === 'offense' && !isDef && a.ref.onReceive && RECV_BADGES[a.ref.onReceive]) {
+            var rb = RECV_BADGES[a.ref.onReceive];
+            dCtx.save();
+            var rtw = Math.max(30, rb.txt.length * 5.2 + 8);
+            var rby = Math.max(18, a.ref.y - a.r - 14);
+            dCtx.fillStyle = 'rgba(15, 23, 34, 0.92)';
+            dCtx.strokeStyle = rb.col;
+            dCtx.lineWidth = 1.1;
+            dCtx.fillRect(a.ref.x - rtw / 2, rby, rtw, 12);
+            dCtx.strokeRect(a.ref.x - rtw / 2, rby, rtw, 12);
+            dCtx.fillStyle = rb.col;
+            dCtx.font = 'bold 7px sans-serif';
+            dCtx.textAlign = 'center';
+            dCtx.textBaseline = 'middle';
+            dCtx.fillText(rb.txt, a.ref.x, rby + 6);
+            dCtx.restore();
+          }
+          var trig = a.ref.trigger;
+          if (trig && trig !== 'immediate' && TRIG_BADGES[trig]) {
+            var tag = trig === 'delay' ? ('⏱' + (a.ref.triggerDelay || 0).toFixed(1) + 's') : TRIG_BADGES[trig];
+            var armed = previewActive && a.ref._script && a.ref._script.triggered;
+            dCtx.save();
+            dCtx.fillStyle = armed ? 'rgba(22, 163, 74, 0.92)' : 'rgba(15, 23, 34, 0.90)';
+            dCtx.strokeStyle = armed ? '#4ADE80' : '#FACC15';
+            dCtx.lineWidth = 1.1;
+            var tw = Math.max(28, tag.length * 5.2 + 8);
+            dCtx.fillRect(a.ref.x - tw / 2, a.ref.y + a.r + 3, tw, 12);
+            dCtx.strokeRect(a.ref.x - tw / 2, a.ref.y + a.r + 3, tw, 12);
+            dCtx.fillStyle = '#FFFFFF';
+            dCtx.font = 'bold 7px sans-serif';
+            dCtx.textAlign = 'center';
+            dCtx.textBaseline = 'middle';
+            dCtx.fillText(tag, a.ref.x, a.ref.y + a.r + 9);
+            dCtx.restore();
+          }
+          if (isSel) {
+            dCtx.save();
+            dCtx.strokeStyle = '#38BDF8';
+            dCtx.lineWidth = 2;
+            dCtx.setLineDash([4, 3]);
+            dCtx.beginPath();
+            dCtx.arc(a.ref.x, a.ref.y, a.r + 8, 0, Math.PI * 2);
+            dCtx.stroke();
+            dCtx.restore();
+          }
+        });
+
+        // Draw Basketball & Basket
+        var bp = computeBallPos(layout);
+        R.drawBasketAndBall(dCtx, { x: bp.x, y: bp.y, z: bp.z, spin: 0 }, 0, 0);
+        if (selectedEntity.kind === 'ball') {
+          dCtx.save();
+          dCtx.strokeStyle = '#FACC15';
+          dCtx.lineWidth = 2.4;
+          dCtx.beginPath();
+          dCtx.arc(bp.x, R.projectY(bp.y, bp.z), 12, 0, Math.PI * 2);
+          dCtx.stroke();
+          dCtx.restore();
+        }
+
+        // Live preview collision / push visual rings & directional arrows!
+        if (previewActive && previewPushFx && previewPushFx.length) {
+          previewPushFx.forEach(function (fx) {
+            dCtx.save();
+            dCtx.globalAlpha = Math.max(0, fx.life);
+            dCtx.strokeStyle = '#F59E0B';
+            dCtx.fillStyle = 'rgba(245, 158, 11, 0.20)';
+            dCtx.lineWidth = 2.2;
+            dCtx.beginPath();
+            dCtx.arc(fx.x, fx.y, 12 + (1 - fx.life) * 10, 0, Math.PI * 2);
+            dCtx.fill();
+            dCtx.stroke();
+            if (fx.mag > 0.2) {
+              var ax2 = fx.x + (fx.dx / fx.mag) * 18;
+              var ay2 = fx.y + (fx.dy / fx.mag) * 18;
+              dCtx.strokeStyle = '#FACC15';
+              dCtx.lineWidth = 2.2;
+              dCtx.beginPath();
+              dCtx.moveTo(fx.x, fx.y);
+              dCtx.lineTo(ax2, ay2);
+              dCtx.stroke();
+            }
+            dCtx.fillStyle = '#FDE047';
+            dCtx.font = 'bold 7.5px sans-serif';
+            dCtx.textAlign = 'center';
+            dCtx.textBaseline = 'middle';
+            dCtx.fillText('💥 ' + fx.label, fx.x, Math.max(24, fx.y - 16));
+            dCtx.restore();
+          });
+        }
+
+        // Top HUD badge
+        dCtx.save();
+        dCtx.fillStyle = 'rgba(15,23,34,0.9)';
+        dCtx.fillRect(10, 8, 178, 20);
+        dCtx.strokeStyle = previewActive ? '#22C55E' : (play.params && play.params.customLayout ? '#FACC15' : '#38BDF8');
+        dCtx.lineWidth = 1.5;
+        dCtx.strokeRect(10, 8, 178, 20);
+        dCtx.fillStyle = '#F8FAFC';
+        dCtx.font = 'bold 8.5px sans-serif';
+        dCtx.textAlign = 'left';
+        dCtx.textBaseline = 'middle';
+        dCtx.fillText(
+          previewActive ? '▶ PRÉ-VISUALIZAÇÃO (COM CHOQUES)' : (wpToolActive ? '📍 MODO WAYPOINT (CLICA NO CAMPO)' : ('✏️ ' + play.label.slice(0, 22))),
+          16, 18
+        );
+        dCtx.restore();
+
+        // Bottom contact summary pill in editor mode when scripted routes collide/screen
+        if (!previewActive && showRoutes) {
+          var predHud = getPredictedContacts(play, layout);
+          if (predHud && predHud.contacts && predHud.contacts.length) {
+            var firstC = predHud.contacts[0];
+            var cMsg = '💥 ' + predHud.contacts.length + (predHud.contacts.length === 1 ? ' contacto previsto: ' : ' contactos previstos: ') + firstC.aLabel + '↔' + firstC.bLabel + ' @ ' + firstC.t.toFixed(1) + 's';
+            dCtx.save();
+            dCtx.fillStyle = 'rgba(15, 23, 34, 0.90)';
+            dCtx.fillRect(10, R.H - 24, R.W - 20, 17);
+            dCtx.strokeStyle = '#F59E0B';
+            dCtx.lineWidth = 1.2;
+            dCtx.strokeRect(10, R.H - 24, R.W - 20, 17);
+            dCtx.fillStyle = '#FCD34D';
+            dCtx.font = 'bold 7.5px sans-serif';
+            dCtx.textAlign = 'center';
+            dCtx.textBaseline = 'middle';
+            dCtx.fillText(cMsg, R.W / 2, R.H - 15.5);
+            dCtx.restore();
+          }
+        }
+      }
+
+      // =====================================================================
+      // INTERACTIVE CANVAS DRAG & DROP (PLAYERS, BALL, WAYPOINTS)
+      // =====================================================================
+      function snapCoord(v) {
+        if (!document.getElementById('ov-snap').checked) return Math.round(v);
+        return Math.round(v / 4) * 4;
+      }
+
+      function getSegmentBendHandle(p0, p1, bend) {
+        var mx = (p0.x + p1.x) * 0.5;
+        var my = (p0.y + p1.y) * 0.5;
+        var len = Math.max(1, Math.hypot(p1.x - p0.x, p1.y - p0.y));
+        var nx = -(p1.y - p0.y) / len;
+        var ny = (p1.x - p0.x) / len;
+        var b = (typeof bend === 'number' && isFinite(bend)) ? bend : 0;
+        return { x: mx + nx * b, y: my + ny * b, mx: mx, my: my, nx: nx, ny: ny, len: len };
+      }
+
+      function hitTestCanvas(pt, layout, isDef) {
+        // 1. Check waypoints AND curve bend handles of currently selected entity first
+        if (selectedEntity.kind === 'offense' || selectedEntity.kind === 'defense') {
+          var selArr = selectedEntity.kind === 'offense' ? layout.offense : layout.defense;
+          var selActor = selArr && selArr[selectedEntity.index];
+          if (selActor && Array.isArray(selActor.waypoints)) {
+            for (var wi = 0; wi < selActor.waypoints.length; wi++) {
+              if (Math.hypot(pt.x - selActor.waypoints[wi].x, pt.y - selActor.waypoints[wi].y) <= 12) {
+                return { type: 'waypoint', kind: selectedEntity.kind, index: selectedEntity.index, wpIndex: wi };
+              }
+            }
+            var anchors = [{ x: selActor.x, y: selActor.y }].concat(selActor.waypoints);
+            for (var bi = 1; bi < anchors.length; bi++) {
+              var h = getSegmentBendHandle(anchors[bi - 1], anchors[bi], selActor.waypoints[bi - 1].bend);
+              if (h.len >= 18 && Math.hypot(pt.x - h.x, pt.y - h.y) <= 10) {
+                return { type: 'bend', kind: selectedEntity.kind, index: selectedEntity.index, wpIndex: bi - 1 };
+              }
+            }
+          }
+        }
+        // 2. Check ball handle
+        var bp = computeBallPos(layout);
+        if (Math.hypot(pt.x - bp.x, pt.y - R.projectY(bp.y, bp.z)) <= 12) {
+          return { type: 'ball' };
+        }
+        // 3. Check players
+        var actors = collectAllCourtActors(layout, isDef);
+        for (var i = actors.length - 1; i >= 0; i--) {
+          if (Math.hypot(pt.x - actors[i].ref.x, pt.y - actors[i].ref.y) <= actors[i].r + 5) {
+            return { type: 'actor', kind: actors[i].kind, index: actors[i].index };
+          }
+        }
+        // 4. Check any other actor's waypoints
+        ['offense', 'defense'].forEach(function (k) {
+          (layout[k] || []).forEach(function (a, ai) {
+            (a.waypoints || []).forEach(function (w, wi) {
+              if (!dragState && Math.hypot(pt.x - w.x, pt.y - w.y) <= 10) {
+                // fallthrough handled below
+              }
+            });
+          });
+        });
+        return null;
+      }
+
+      designCanvas.addEventListener('pointerdown', function (e) {
+        var play = getSelectedPlay();
+        if (!play || previewActive) return;
+        var pt = R.getCanvasPos(designCanvas, e);
+        var layout = getWorkingLayout(play, false);
+        var isDef = play.baseType === 'defense';
+
+        // Shift+Click or Waypoint tool appends a waypoint to selected attacker/defender!
+        if ((e.shiftKey || wpToolActive) && (selectedEntity.kind === 'offense' || selectedEntity.kind === 'defense')) {
+          var liveLayout = getWorkingLayout(play, true);
+          var list = selectedEntity.kind === 'offense' ? liveLayout.offense : liveLayout.defense;
+          var target = list && list[selectedEntity.index];
+          if (target) {
+            if (!Array.isArray(target.waypoints)) target.waypoints = [];
+            target.waypoints.push({
+              x: R.clamp(snapCoord(pt.x), 20, R.W - 20),
+              y: R.clamp(snapCoord(pt.y), R.BASELINE_Y + 14, R.COURT_BOTTOM - 16),
+              speed: null,
+              pause: 0
+            });
+            if (target.motion === 'static' || target.motion === 'track') target.motion = 'waypoints';
+            markPlayEdited(play);
+            renderInspector();
+            drawDesignCanvas();
+            return;
+          }
+        }
+
+        var hit = hitTestCanvas(pt, layout, isDef);
+        if (!hit) return;
+
+        // Promote to customLayout immediately on drag start
+        var editLayout = getWorkingLayout(play, true);
+        if (hit.type === 'actor') {
+          selectedEntity = { kind: hit.kind, index: hit.index };
+          dragState = { type: 'actor', kind: hit.kind, index: hit.index };
+        } else if (hit.type === 'ball') {
+          selectedEntity = { kind: 'ball', index: 0 };
+          dragState = { type: 'ball' };
+        } else if (hit.type === 'waypoint') {
+          dragState = { type: 'waypoint', kind: hit.kind, index: hit.index, wpIndex: hit.wpIndex };
+        } else if (hit.type === 'bend') {
+          dragState = { type: 'bend', kind: hit.kind, index: hit.index, wpIndex: hit.wpIndex };
+        }
+        designCanvas.setPointerCapture && designCanvas.setPointerCapture(e.pointerId);
+        renderInspector();
+        drawDesignCanvas();
+      });
+
+      designCanvas.addEventListener('pointermove', function (e) {
+        var play = getSelectedPlay();
+        if (!play) return;
+        var pt = R.getCanvasPos(designCanvas, e);
+        var distM = (R.dist(pt.x, pt.y, R.HOOP_X, R.HOOP_Y) / (R.PX_PER_METER || 21)).toFixed(1);
+        var zone = R.isBehindThreePointLine(pt.x, pt.y) ? '3PT' : '2PT';
+        cursorInfoEl.textContent = 'X:' + Math.round(pt.x) + ' Y:' + Math.round(pt.y) + ' · ' + distM + 'm (' + zone + ')';
+
+        if (!dragState || previewActive) return;
+        var layout = getWorkingLayout(play, true);
+        var cx = R.clamp(snapCoord(pt.x), 20, R.W - 20);
+        var cy = R.clamp(snapCoord(pt.y), R.BASELINE_Y + 14, R.COURT_BOTTOM - 16);
+
+        if (dragState.type === 'actor') {
+          var ref = dragState.kind === 'player'
+            ? layout.player
+            : (dragState.kind === 'offense' ? layout.offense[dragState.index] : layout.defense[dragState.index]);
+          if (ref) { ref.x = cx; ref.y = cy; }
+        } else if (dragState.type === 'waypoint') {
+          var list = dragState.kind === 'offense' ? layout.offense : layout.defense;
+          var a = list && list[dragState.index];
+          if (a && a.waypoints && a.waypoints[dragState.wpIndex]) {
+            a.waypoints[dragState.wpIndex].x = cx;
+            a.waypoints[dragState.wpIndex].y = cy;
+          }
+        } else if (dragState.type === 'bend') {
+          var bList = dragState.kind === 'offense' ? layout.offense : layout.defense;
+          var ba = bList && bList[dragState.index];
+          if (ba && ba.waypoints && ba.waypoints[dragState.wpIndex]) {
+            var pStart = dragState.wpIndex === 0 ? { x: ba.x, y: ba.y } : ba.waypoints[dragState.wpIndex - 1];
+            var pEnd = ba.waypoints[dragState.wpIndex];
+            var gh = getSegmentBendHandle(pStart, pEnd, 0);
+            var proj = (pt.x - gh.mx) * gh.nx + (pt.y - gh.my) * gh.ny;
+            ba.waypoints[dragState.wpIndex].bend = Math.abs(proj) < 4 ? 0 : Math.round(R.clamp(proj, -95, 95));
+          }
+        } else if (dragState.type === 'ball') {
+          // Snap to nearby player or free ball!
+          var isDef = play.baseType === 'defense';
+          var actors = collectAllCourtActors(layout, isDef);
+          var snapped = null;
+          for (var i = 0; i < actors.length; i++) {
+            if (Math.hypot(cx - actors[i].ref.x, cy - actors[i].ref.y) <= 18) {
+              snapped = actors[i];
+              break;
+            }
+          }
+          if (snapped) {
+            layout.ball.holder = snapped.kind === 'player' ? 'player' : (snapped.kind + ':' + snapped.index);
+            layout.ball.x = snapped.ref.x;
+            layout.ball.y = snapped.ref.y;
+          } else {
+            layout.ball.holder = 'free';
+            layout.ball.x = cx;
+            layout.ball.y = cy;
+          }
+        }
+
+        drawDesignCanvas();
+      });
+
+      function endDrag() {
+        if (!dragState) return;
+        dragState = null;
+        var play = getSelectedPlay();
+        if (play) {
+          markPlayEdited(play);
+          renderInspector();
+          drawDesignCanvas();
+        }
+      }
+      designCanvas.addEventListener('pointerup', endDrag);
+      designCanvas.addEventListener('pointercancel', endDrag);
+
+      // Double-click waypoint to delete it
+      designCanvas.addEventListener('dblclick', function (e) {
+        var play = getSelectedPlay();
+        if (!play || previewActive) return;
+        var pt = R.getCanvasPos(designCanvas, e);
+        var layout = getWorkingLayout(play, false);
+        var hit = hitTestCanvas(pt, layout, play.baseType === 'defense');
+        if (hit && hit.type === 'waypoint') {
+          var live = getWorkingLayout(play, true);
+          var list = hit.kind === 'offense' ? live.offense : live.defense;
+          var a = list && list[hit.index];
+          if (a && a.waypoints) {
+            a.waypoints.splice(hit.wpIndex, 1);
+            markPlayEdited(play);
+            renderInspector();
+            drawDesignCanvas();
+          }
+        }
+      });
+
+      // =====================================================================
+      // REAL SPACING + PREDICTIVE COLLISION / PUSH SIMULATION IN EDITOR
+      // =====================================================================
+      var previewPushFx = [];
+      var contactPredCacheKey = '';
+      var contactPredCacheVal = null;
+
+      function applyLayoutSpacing(simLayout) {
+        if (!R.resolvePlayerSpacing || !simLayout) return [];
+        var list = [];
+        if (simLayout.player) {
+          list.push({ ref: simLayout.player, r: 12, pinned: true, label: simLayout.player.label || 'TU' });
+        }
+        (simLayout.offense || []).forEach(function (o, i) {
+          list.push({ ref: o, r: 11.5, pinned: false, label: o.label || ('C' + (i + 1)) });
+        });
+        (simLayout.defense || []).forEach(function (d, i) {
+          list.push({ ref: d, r: 11, pinned: false, label: d.label || ('D' + (i + 1)) });
+        });
+        var before = list.map(function (it) { return { x: it.ref.x, y: it.ref.y }; });
+        R.resolvePlayerSpacing(list, {
+          passes: 3, pad: 3.0, minDist: 25.5,
+          minX: 20, maxX: R.W - 20, minY: R.BASELINE_Y + 14, maxY: R.COURT_BOTTOM - 16
+        });
+        var pushes = [];
+        for (var i = 0; i < list.length; i++) {
+          var dx = list[i].ref.x - before[i].x;
+          var dy = list[i].ref.y - before[i].y;
+          var mag = Math.hypot(dx, dy);
+          if (mag > 0.35) {
+            // Find closest actor that caused the push
+            var otherLbl = '?';
+            var bestD = 999;
+            for (var j = 0; j < list.length; j++) {
+              if (i === j) continue;
+              var d2 = Math.hypot(list[j].ref.x - list[i].ref.x, list[j].ref.y - list[i].ref.y);
+              if (d2 < bestD) { bestD = d2; otherLbl = list[j].label; }
+            }
+            pushes.push({
+              idx: i,
+              label: list[i].label,
+              otherLabel: otherLbl,
+              x: list[i].ref.x,
+              y: list[i].ref.y,
+              dx: dx,
+              dy: dy,
+              mag: mag
+            });
+          }
+        }
+        return pushes;
+      }
+
+      function getPredictedContacts(play, layout) {
+        if (!play || !layout) return null;
+        var hasMoving = (layout.offense || []).some(function (o) { return o.motion === 'waypoints' && o.waypoints && o.waypoints.length; }) ||
+          (layout.defense || []).some(function (d) { return (d.motion === 'waypoints' && d.waypoints && d.waypoints.length) || d.motion === 'closeout'; });
+        if (!hasMoving) return { contacts: [], deflectedPaths: [] };
+
+        var key = play.id + ':' + JSON.stringify({ p: layout.player, o: layout.offense, d: layout.defense });
+        if (key === contactPredCacheKey && contactPredCacheVal) return contactPredCacheVal;
+
+        var sim = cloneObj(layout);
+        var rawSim = cloneObj(layout);
+        var allSim = [];
+        var allRaw = [];
+        (sim.offense || []).forEach(function (o, i) { R.attachScript(o, o); allSim.push({ ref: o, label: o.label || ('C' + (i + 1)), pts: [{ x: o.x, y: o.y }], pushed: false }); });
+        (sim.defense || []).forEach(function (d, i) { R.attachScript(d, d); allSim.push({ ref: d, label: d.label || ('D' + (i + 1)), pts: [{ x: d.x, y: d.y }], pushed: false }); });
+        (rawSim.offense || []).forEach(function (o) { R.attachScript(o, o); allRaw.push(o); });
+        (rawSim.defense || []).forEach(function (d) { R.attachScript(d, d); allRaw.push(d); });
+
+        var dt = 1 / 30;
+        var contacts = [];
+        var lastPairT = {};
+        var simEvs = { aiming: true, released: false, dribbled: false, driving: false, player: sim.player };
+        var rawEvs = { aiming: true, released: false, dribbled: false, driving: false, player: rawSim.player };
+
+        for (var step = 1; step <= 105; step++) {
+          var t = step * dt;
+          (sim.offense || []).forEach(function (o) { R.stepScriptedActor(o, dt, { events: simEvs }); });
+          (sim.defense || []).forEach(function (d) { R.stepScriptedActor(d, dt, { events: simEvs }); });
+          var pushes = applyLayoutSpacing(sim);
+
+          (rawSim.offense || []).forEach(function (o) { R.stepScriptedActor(o, dt, { events: rawEvs }); });
+          (rawSim.defense || []).forEach(function (d) { R.stepScriptedActor(d, dt, { events: rawEvs }); });
+
+          for (var pIdx = 0; pIdx < pushes.length; pIdx++) {
+            var p = pushes[pIdx];
+            var pairKey = p.label < p.otherLabel ? (p.label + '|' + p.otherLabel) : (p.otherLabel + '|' + p.label);
+            if (typeof lastPairT[pairKey] !== 'number' || (t - lastPairT[pairKey]) > 0.65) {
+              lastPairT[pairKey] = t;
+              contacts.push({ x: p.x, y: p.y, t: t, aLabel: p.label, bLabel: p.otherLabel });
+            }
+          }
+
+          if (step % 2 === 0) {
+            for (var ai = 0; ai < allSim.length; ai++) {
+              var sRef = allSim[ai].ref;
+              var rRef = allRaw[ai];
+              allSim[ai].pts.push({ x: sRef.x, y: sRef.y });
+              if (rRef && Math.hypot(sRef.x - rRef.x, sRef.y - rRef.y) >= 5.5) {
+                allSim[ai].pushed = true;
+              }
+            }
+          }
+        }
+
+        var deflectedPaths = allSim.filter(function (a) { return a.pushed; });
+        contactPredCacheKey = key;
+        contactPredCacheVal = { contacts: contacts, deflectedPaths: deflectedPaths };
+        return contactPredCacheVal;
+      }
+
+      // =====================================================================
+      // SCRIPTED MOTION LIVE PREVIEW ON DESIGN BOARD
+      // =====================================================================
+      function stopPreview() {
+        previewActive = false;
+        previewActors = null;
+        previewPushFx = [];
+        previewSimEvents = { aiming: false, released: false, dribbled: false, driving: false };
+        if (previewRaf) { cancelAnimationFrame(previewRaf); previewRaf = null; }
+        var btn = document.getElementById('btn-preview-motion');
+        btn.textContent = '▶ Pré-ver Rotas';
+        btn.classList.remove('active');
+        var simBar = document.getElementById('ps-preview-simbar');
+        if (simBar) {
+          simBar.classList.add('hidden');
+          simBar.querySelectorAll('[data-sim-ev]').forEach(function (b) { b.classList.remove('active'); });
+        }
+        drawDesignCanvas();
+      }
+
+      function startPreview() {
+        var play = getSelectedPlay();
+        if (!play) return;
+        var base = getWorkingLayout(play, false);
+        previewActors = cloneObj(base);
+        previewPushFx = [];
+        previewSimEvents = { aiming: false, released: false, dribbled: false, driving: false };
+        (previewActors.offense || []).forEach(function (o) {
+          o._originX = o.x; o._originY = o.y;
+          R.attachScript(o, o);
+        });
+        (previewActors.defense || []).forEach(function (d) {
+          d._originX = d.x; d._originY = d.y;
+          R.attachScript(d, d);
+        });
+        var pParams = play.params || {};
+        var previewDefAI = (play.baseType !== 'defense' && NSB.match.defenseAI && typeof NSB.match.defenseAI.createTeamDefense === 'function')
+          ? NSB.match.defenseAI.createTeamDefense({
+            R: R,
+            scheme: pParams.defenseScheme || base.defenseScheme || 'man_to_man',
+            screenCoverage: pParams.screenCoverage || base.screenCoverage || 'auto',
+            helpPolicy: pParams.helpPolicy || base.helpPolicy || 'auto',
+            oppRating: 72,
+            defSpeedMult: pParams.defSpeedMult || 1.0,
+            helpSpeedMult: pParams.helpSpeedMult || pParams.defSpeedMult || 1.0,
+            guardGap: typeof pParams.guardGap === 'number' ? pParams.guardGap : null,
+            mode: play.baseType === 'drive' || play.baseType === 'pick_and_roll' || play.baseType === 'triple_threat' ? 'driving' : 'mixed'
+          })
+          : null;
+        previewActive = true;
+        previewLastTs = performance.now();
+        var btn = document.getElementById('btn-preview-motion');
+        btn.textContent = '⏹ Parar Pré-visão';
+        btn.classList.add('active');
+        var simBar = document.getElementById('ps-preview-simbar');
+        if (simBar) {
+          simBar.classList.remove('hidden');
+          simBar.querySelectorAll('[data-sim-ev]').forEach(function (b) { b.classList.remove('active'); });
+        }
+
+        function tick(ts) {
+          if (!previewActive) return;
+          var dt = Math.min(0.04, (ts - previewLastTs) / 1000);
+          previewLastTs = ts;
+          var evs = {
+            aiming: previewSimEvents.aiming,
+            released: previewSimEvents.released,
+            dribbled: previewSimEvents.dribbled,
+            driving: previewSimEvents.driving,
+            player: previewActors.player
+          };
+          (previewActors.offense || []).forEach(function (o) { R.stepScriptedActor(o, dt, { events: evs }); });
+          if (previewDefAI && (previewActors.defense || []).length > 0) {
+            var pOffRoster = [{ id: 'ps_player', ref: previewActors.player, role: 'ballhandler', isBallHandler: true, r: 12 }];
+            (previewActors.offense || []).forEach(function (o, oi) {
+              pOffRoster.push({ id: 'ps_off_' + oi, ref: o, role: o.role || 'cutter', isBallHandler: false, r: 11.5 });
+            });
+            var pDefRoster = (previewActors.defense || []).map(function (d, di) {
+              return { id: 'ps_def_' + di, ref: d, role: d.role || 'roam', r: 11 };
+            });
+            previewDefAI.update(dt, {
+              defenders: pDefRoster,
+              offense: pOffRoster,
+              isDriving: previewSimEvents.driving,
+              isAiming: previewSimEvents.aiming,
+              dribbled: previewSimEvents.dribbled,
+              scriptEvents: evs
+            });
+          } else {
+            (previewActors.defense || []).forEach(function (d) { R.stepScriptedActor(d, dt, { events: evs }); });
+          }
+          var livePushes = applyLayoutSpacing(previewActors);
+          for (var fi = previewPushFx.length - 1; fi >= 0; fi--) {
+            previewPushFx[fi].life -= dt * 2.4;
+            if (previewPushFx[fi].life <= 0) previewPushFx.splice(fi, 1);
+          }
+          for (var pi = 0; pi < livePushes.length; pi++) {
+            var lp = livePushes[pi];
+            if (lp.mag > 0.45 && previewPushFx.length < 8) {
+              previewPushFx.push({ x: lp.x, y: lp.y, dx: lp.dx, dy: lp.dy, mag: lp.mag, label: lp.label, life: 1.0 });
+            }
+          }
+          drawDesignCanvas();
+          previewRaf = requestAnimationFrame(tick);
+        }
+        previewRaf = requestAnimationFrame(tick);
+      }
+
+      // =====================================================================
+      // RENDER LIBRARY & INSPECTOR
+      // =====================================================================
+      function matchesLibFilter(p) {
+        if (activeFilter === 'defense' && p.category !== 'defense') return false;
+        if (activeFilter === 'offense' && p.category === 'defense') return false;
+        if (activeFilter === 'custom' && !editedIds[p.id] && !customIds[p.id]) return false;
+        if (searchText) {
+          var q = searchText.toLowerCase();
+          var hay = (p.id + ' ' + p.label + ' ' + p.baseType + ' ' + (p.lineup || '')).toLowerCase();
+          if (hay.indexOf(q) === -1) return false;
+        }
+        return true;
+      }
+
+      function renderLibrary() {
+        var filtered = plays.filter(matchesLibFilter);
+        listEl.innerHTML = filtered.map(function (p) {
+          var sel = p.id === selectedPlayId;
+          var dm = diffMetaMap[p.difficulty] || { stars: '★★☆☆', color: '#38BDF8' };
+          var h = healthMap[p.id];
+          var healthBadge = h
+            ? (h.overlaps === 0 ? '<span class="ps-badge ok">✓</span>' : '<span class="ps-badge warn">⚠ ' + h.overlaps + '</span>')
+            : '';
+          var modBadge = customIds[p.id]
+            ? '<span class="ps-badge mod">NEW</span>'
+            : (editedIds[p.id] ? '<span class="ps-badge mod">EDIT</span>' : '');
+          return (
+            '<button type="button" class="ps-item' + (sel ? ' selected' : '') + '" data-pid="' + p.id + '">' +
+              '<div class="ps-item-head">' +
+                '<span class="ps-item-name">' + p.label + '</span>' +
+                '<span style="display:flex;gap:3px;align-items:center;flex-shrink:0;">' +
+                  modBadge + healthBadge +
+                  (p.lineup ? '<span class="ps-badge lineup">' + p.lineup + '</span>' : '') +
+                '</span>' +
+              '</div>' +
+              '<div class="ps-item-sub">' +
+                '<span>' + p.baseType + ' · ' + p.id + '</span>' +
+                '<span style="color:' + dm.color + ';">' + dm.stars + '</span>' +
+              '</div>' +
+            '</button>'
+          );
+        }).join('');
+
+        listEl.querySelectorAll('[data-pid]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            selectPlay(btn.getAttribute('data-pid'));
+          });
+        });
+      }
+
+      function renderInspector() {
+        var play = getSelectedPlay();
+        if (!play) return;
+        var layout = getWorkingLayout(play, false);
+        var isDef = play.baseType === 'defense';
+
+        var offCnt = (isDef ? 0 : 1) + (layout.offense ? layout.offense.length : 0);
+        var defCnt = (isDef ? 1 : 0) + (layout.defense ? layout.defense.length : 0);
+        lineupLiveEl.textContent = offCnt + 'v' + defCnt + (play.params && play.params.customLayout ? ' · CUSTOM' : ' · LIVE');
+
+        // Entity selector pills
+        var pills = [];
+        pills.push({ kind: 'player', index: 0, cls: 'tu', text: 'TU (' + (layout.player.label || 'TU') + ')' });
+        pills.push({ kind: 'ball', index: 0, cls: 'ball', text: '🏀 Bola' });
+        (layout.offense || []).forEach(function (o, i) {
+          pills.push({ kind: 'offense', index: i, cls: 'off', text: (isDef ? 'ATK ' : 'OFF ') + (o.label || ('C' + (i + 1))) });
+        });
+        (layout.defense || []).forEach(function (d, i) {
+          pills.push({ kind: 'defense', index: i, cls: 'def', text: (isDef ? 'COL ' : 'DEF ') + (d.label || ('D' + (i + 1))) });
+        });
+
+        entityPillsEl.innerHTML = pills.map(function (pl) {
+          var act = selectedEntity.kind === pl.kind && selectedEntity.index === pl.index;
+          return '<button type="button" class="ps-epill ' + pl.cls + (act ? ' active' : '') + '" data-ek="' + pl.kind + '" data-ei="' + pl.index + '">' + pl.text + '</button>';
+        }).join('');
+
+        entityPillsEl.querySelectorAll('.ps-epill').forEach(function (b) {
+          b.addEventListener('click', function () {
+            selectedEntity = { kind: b.getAttribute('data-ek'), index: parseInt(b.getAttribute('data-ei'), 10) || 0 };
+            renderInspector();
+            drawDesignCanvas();
+          });
+        });
+
+        // Selected actor / ball editor
+        if (selectedEntity.kind === 'ball') {
+          var holderOpts = '<option value="player">TU (Jogador)</option>';
+          (layout.offense || []).forEach(function (o, i) {
+            holderOpts += '<option value="offense:' + i + '">Atacante: ' + (o.label || ('C' + (i + 1))) + '</option>';
+          });
+          (layout.defense || []).forEach(function (d, i) {
+            holderOpts += '<option value="defense:' + i + '">Defesa: ' + (d.label || ('D' + (i + 1))) + '</option>';
+          });
+          holderOpts += '<option value="free">Posição Livre (X/Y)</option>';
+
+          actorEditorEl.innerHTML =
+            '<div class="ps-card">' +
+              '<div class="ps-card-head"><span>🏀 Bola (Posição Inicial)</span></div>' +
+              '<div class="ps-field"><label>Posse Inicial</label><select id="ball-holder">' + holderOpts + '</select></div>' +
+              '<div class="ps-field-grid">' +
+                '<div class="ps-field"><label>X</label><input id="ball-x" type="number" min="16" max="324" value="' + Math.round(layout.ball.x) + '" /></div>' +
+                '<div class="ps-field"><label>Y</label><input id="ball-y" type="number" min="52" max="415" value="' + Math.round(layout.ball.y) + '" /></div>' +
+              '</div>' +
+              '<div class="ps-field"><label>Altura Z (px)</label><input id="ball-z" type="number" min="0" max="60" value="' + Math.round(layout.ball.z || 14) + '" /></div>' +
+            '</div>';
+
+          var bh = document.getElementById('ball-holder');
+          bh.value = layout.ball.holder || 'player';
+          bh.addEventListener('change', function () {
+            var live = getWorkingLayout(play, true);
+            live.ball.holder = bh.value;
+            markPlayEdited(play);
+            drawDesignCanvas();
+          });
+          ['ball-x', 'ball-y', 'ball-z'].forEach(function (id) {
+            document.getElementById(id).addEventListener('change', function (ev) {
+              var live = getWorkingLayout(play, true);
+              var key = id.split('-')[1];
+              live.ball[key] = Number(ev.target.value) || 0;
+              if (key !== 'z') live.ball.holder = 'free';
+              markPlayEdited(play);
+              drawDesignCanvas();
+            });
+          });
+        } else if (selectedEntity.kind === 'player') {
+          actorEditorEl.innerHTML =
+            '<div class="ps-card">' +
+              '<div class="ps-card-head"><span>👤 Jogador Controlado (TU)</span></div>' +
+              '<div class="ps-field-grid">' +
+                '<div class="ps-field"><label>X (20..320)</label><input id="act-x" type="number" min="20" max="320" value="' + Math.round(layout.player.x) + '" /></div>' +
+                '<div class="ps-field"><label>Y (58..410)</label><input id="act-y" type="number" min="58" max="410" value="' + Math.round(layout.player.y) + '" /></div>' +
+              '</div>' +
+              '<div style="font-size:11px;color:#94A3B8;">Arrasta <b>TU</b> diretamente no campo para mudar o ponto de partida da jogada.</div>' +
+            '</div>';
+          document.getElementById('act-x').addEventListener('change', function (ev) {
+            var live = getWorkingLayout(play, true);
+            live.player.x = R.clamp(Number(ev.target.value) || 170, 20, R.W - 20);
+            markPlayEdited(play); drawDesignCanvas();
+          });
+          document.getElementById('act-y').addEventListener('change', function (ev) {
+            var live = getWorkingLayout(play, true);
+            live.player.y = R.clamp(Number(ev.target.value) || 220, R.BASELINE_Y + 14, R.COURT_BOTTOM - 16);
+            markPlayEdited(play); drawDesignCanvas();
+          });
+        } else {
+          var isOff = selectedEntity.kind === 'offense';
+          var arr = isOff ? layout.offense : layout.defense;
+          var a = arr && arr[selectedEntity.index];
+          if (!a) {
+            selectedEntity = { kind: 'player', index: 0 };
+            renderInspector();
+            return;
+          }
+          var roleOptions = isOff
+            ? '<option value="cutter">cutter (Corte)</option><option value="spacer">spacer (3PT / Canto)</option><option value="screener">screener (Bloqueio)</option><option value="ballhandler">ballhandler (Base)</option>'
+            : '<option value="onball">onball (Direto)</option><option value="help">help (Ajuda AJD)</option><option value="drop">drop (Recuo BIG)</option><option value="hedge">hedge (Salto / Blitz)</option><option value="chaser">chaser (Perseguidor)</option><option value="roam">roam (Off-Ball)</option>';
+
+          var wpRows = (a.waypoints || []).map(function (w, wi) {
+            var spVal = (typeof w.speed === 'number' && w.speed > 0) ? Math.round(w.speed) : '';
+            var paVal = (typeof w.pause === 'number' && w.pause > 0) ? w.pause : 0;
+            var bdVal = (typeof w.bend === 'number' && isFinite(w.bend)) ? Math.round(w.bend) : 0;
+            return (
+              '<div class="ps-wp-row">' +
+                '<div class="ps-wp-top">' +
+                  '<span><b>Troço → WP ' + (wi + 1) + '</b> <span style="color:#94A3B8;">(' + Math.round(w.x) + ', ' + Math.round(w.y) + ')</span></span>' +
+                  '<button type="button" class="ps-tool-btn red" style="padding:2px 6px;font-size:10px;" data-del-wp="' + wi + '">✕</button>' +
+                '</div>' +
+                '<div class="ps-wp-controls" style="grid-template-columns:1fr 1fr 1fr;">' +
+                  '<label>Vel (px/s)<input type="number" min="15" max="200" step="5" placeholder="' + Math.round(a.speed || 56) + '" value="' + spVal + '" data-wp-spd="' + wi + '" title="Velocidade neste troço (vazio = padrão)" /></label>' +
+                  '<label>Pausa (s)<input type="number" min="0" max="5" step="0.1" value="' + paVal + '" data-wp-pause="' + wi + '" title="Pausa ao chegar a este ponto" /></label>' +
+                  '<label>Curva (px)<input type="number" min="-95" max="95" step="5" value="' + bdVal + '" data-wp-bend="' + wi + '" title="Curvatura Bézier deste troço (ou arrasta o losango no campo)" /></label>' +
+                '</div>' +
+              '</div>'
+            );
+          }).join('');
+
+          actorEditorEl.innerHTML =
+            '<div class="ps-card">' +
+              '<div class="ps-card-head">' +
+                '<span>' + (isOff ? '🟢 Atacante' : '🔴 Defesa') + ' #' + (selectedEntity.index + 1) + '</span>' +
+                '<button type="button" id="btn-rm-actor" class="ps-tool-btn red" style="padding:2px 7px;font-size:10px;">✕ Remover</button>' +
+              '</div>' +
+              '<div class="ps-field-grid">' +
+                '<div class="ps-field"><label>Etiqueta</label><input id="act-label" type="text" maxlength="5" value="' + (a.label || '') + '" /></div>' +
+                '<div class="ps-field"><label>Papel (Role)</label><select id="act-role">' + roleOptions + '</select></div>' +
+              '</div>' +
+              '<div class="ps-field-grid">' +
+                '<div class="ps-field"><label>X</label><input id="act-x" type="number" min="20" max="320" value="' + Math.round(a.x) + '" /></div>' +
+                '<div class="ps-field"><label>Y</label><input id="act-y" type="number" min="58" max="410" value="' + Math.round(a.y) + '" /></div>' +
+              '</div>' +
+              (isOff ? (
+                '<div class="ps-field" style="margin-bottom:6px;">' +
+                  '<label>Ao Receber a Bola (Ação)</label>' +
+                  '<select id="act-on-receive">' +
+                    '<option value="auto">🤖 Automático (Posição / Altura)</option>' +
+                    '<option value="shoot">🎯 Lançar (Catch &amp; Shoot)</option>' +
+                    '<option value="drive_dunk">💥 Penetrar &amp; Afundar (Drive &amp; Dunk)</option>' +
+                    '<option value="drive_layup">🏀 Penetrar &amp; Bandeja (Drive &amp; Layup)</option>' +
+                    '<option value="alley_oop">✈️ Alley-Oop / Dunk Aéreo</option>' +
+                  '</select>' +
+                '</div>' +
+                '<label style="display:flex;align-items:center;gap:6px;font-size:11.5px;margin-bottom:6px;cursor:pointer;"><input type="checkbox" id="act-alley"' + (a.alley ? ' checked' : '') + ' /> Alvo de Alley-Oop (★LOB)</label>'
+              ) : '') +
+            '</div>' +
+            '<div class="ps-card">' +
+              '<div class="ps-card-head">' +
+                '<span>🧭 Movimento & Trigger</span>' +
+                '<button type="button" id="btn-clear-wps" class="ps-tool-btn" style="padding:2px 6px;font-size:10px;">Limpar</button>' +
+              '</div>' +
+              '<div class="ps-field-grid">' +
+                '<div class="ps-field"><label>Modo</label>' +
+                  '<select id="act-motion">' +
+                    '<option value="static">Estático</option>' +
+                    '<option value="waypoints">Waypoints (Rota)</option>' +
+                    '<option value="closeout">Closeout (Fechar em TU)</option>' +
+                    '<option value="track">IA do Motor</option>' +
+                  '</select>' +
+                '</div>' +
+                '<div class="ps-field"><label>Ciclo (Loop)</label>' +
+                  '<select id="act-loop">' +
+                    '<option value="pingpong">Vai-e-Volta</option>' +
+                    '<option value="loop">Contínuo</option>' +
+                    '<option value="once">1x (Pára no fim)</option>' +
+                  '</select>' +
+                '</div>' +
+              '</div>' +
+              '<div class="ps-field">' +
+                '<label>Quando Começa a Mover (Trigger)</label>' +
+                '<select id="act-trigger">' +
+                  '<option value="immediate">⚡ Imediato (Início da Jogada)</option>' +
+                  '<option value="delay">⏱️ Após Atraso (Segundos)</option>' +
+                  '<option value="on_aim">🎯 Ao Apontar / Mirar (Aim)</option>' +
+                  '<option value="on_release">🏀 Ao Lançar / Passar (Release)</option>' +
+                  '<option value="on_dribble">🔀 Ao Driblar / Crossover</option>' +
+                  '<option value="on_drive">⬆ Ao Penetrar (Drive)</option>' +
+                  '<option value="on_proximity">📏 Proximidade a TU (Distância)</option>' +
+                '</select>' +
+              '</div>' +
+              '<div class="ps-field-grid">' +
+                '<div class="ps-field"><label>Atraso / Reação (s)</label><input id="act-trig-delay" type="number" step="0.1" min="0" max="5" value="' + (typeof a.triggerDelay === 'number' ? a.triggerDelay : 0) + '" /></div>' +
+                '<div class="ps-field' + (a.trigger === 'on_proximity' ? '' : ' hidden') + '" id="act-trig-dist-wrap"><label>Distância Trigger (px)</label><input id="act-trig-dist" type="number" step="5" min="30" max="240" value="' + (typeof a.triggerDist === 'number' ? a.triggerDist : 95) + '" /></div>' +
+              '</div>' +
+              '<div class="ps-field">' +
+                '<label>Velocidade Máx. do Jogador (Rota &amp; Reação): <strong id="act-spd-val">' + Math.round(a.speed || 56) + '</strong> px/s</label>' +
+                '<div style="display:flex;gap:6px;align-items:center;">' +
+                  '<input id="act-spd" type="range" min="15" max="180" value="' + Math.round(a.speed || 56) + '" style="flex:1;" />' +
+                  '<input id="act-spd-num" type="number" min="15" max="180" step="5" value="' + Math.round(a.speed || 56) + '" style="width:58px;" />' +
+                '</div>' +
+              '</div>' +
+              (isOff ? (
+                '<div class="ps-field">' +
+                  '<label>Desvio Máx. p/ Apanhar Bola: <strong id="act-pursuit-val">' + Math.round(typeof a.pursuitRadius === 'number' ? a.pursuitRadius : 52) + '</strong> px <span style="color:#94A3B8;font-weight:400;">(0 = segue só o corte)</span></label>' +
+                  '<input id="act-pursuit" type="range" min="0" max="95" step="4" value="' + Math.round(typeof a.pursuitRadius === 'number' ? a.pursuitRadius : 52) + '" />' +
+                '</div>'
+              ) : '') +
+              (!isOff ? (
+                '<div class="ps-field-grid">' +
+                  '<div class="ps-field"><label>Após Terminar Rota</label>' +
+                    '<select id="act-post-script">' +
+                      '<option value="hold">Manter Posição (Hold)</option>' +
+                      '<option value="ai">Passar para IA Defesa</option>' +
+                    '</select>' +
+                  '</div>' +
+                  '<div class="ps-field" style="justify-content:flex-end;">' +
+                    '<label style="display:flex;align-items:center;gap:5px;cursor:pointer;margin-top:14px;"><input type="checkbox" id="act-interruptible"' + (a.interruptible ? ' checked' : '') + ' /> Interromper p/ IA</label>' +
+                  '</div>' +
+                '</div>'
+              ) : '') +
+              '<div class="ps-field">' +
+                '<label>Traçado da Rota (Curvas)</label>' +
+                '<select id="act-curve">' +
+                  '<option value="linear">📏 Reto (Curva só por troço)</option>' +
+                  '<option value="smooth">〰️ Curva Suave Automática (Spline)</option>' +
+                '</select>' +
+              '</div>' +
+              '<div style="font-size:11px;color:#94A3B8;margin-bottom:4px;">Shift+Clique para adicionar waypoint · Arrasta o <b>◇ losango</b> num troço para curvar à volta de bloqueios!</div>' +
+              '<div class="ps-wp-list">' + (wpRows || '<div style="color:#64748B;font-size:11px;font-style:italic;">Sem waypoints definidos.</div>') + '</div>' +
+            '</div>';
+
+          document.getElementById('act-role').value = a.role || (isOff ? 'cutter' : 'onball');
+          if (isOff) document.getElementById('act-on-receive').value = a.onReceive || 'auto';
+          document.getElementById('act-motion').value = a.motion || 'static';
+          document.getElementById('act-loop').value = a.loop || 'pingpong';
+          document.getElementById('act-trigger').value = a.trigger || 'immediate';
+          document.getElementById('act-curve').value = a.curve || 'linear';
+          if (!isOff) {
+            var psEl = document.getElementById('act-post-script');
+            if (psEl) psEl.value = a.postScript === 'ai' ? 'ai' : 'hold';
+          }
+
+          function mutateActor(fn) {
+            var live = getWorkingLayout(play, true);
+            var target = (isOff ? live.offense : live.defense)[selectedEntity.index];
+            if (!target) return;
+            fn(target, live);
+            markPlayEdited(play);
+            drawDesignCanvas();
+          }
+
+          document.getElementById('act-label').addEventListener('input', function (ev) { mutateActor(function (t) { t.label = ev.target.value; }); renderInspector(); });
+          document.getElementById('act-role').addEventListener('change', function (ev) { mutateActor(function (t) { t.role = ev.target.value; }); });
+          document.getElementById('act-x').addEventListener('change', function (ev) { mutateActor(function (t) { t.x = R.clamp(Number(ev.target.value) || 170, 20, R.W - 20); }); });
+          document.getElementById('act-y').addEventListener('change', function (ev) { mutateActor(function (t) { t.y = R.clamp(Number(ev.target.value) || 160, R.BASELINE_Y + 14, R.COURT_BOTTOM - 16); }); });
+          if (isOff) {
+            document.getElementById('act-on-receive').addEventListener('change', function (ev) {
+              var nextRecv = ev.target.value;
+              mutateActor(function (t) {
+                t.onReceive = nextRecv;
+                if (nextRecv === 'alley_oop') t.alley = true;
+              });
+              renderInspector();
+            });
+            document.getElementById('act-alley').addEventListener('change', function (ev) { mutateActor(function (t) { t.alley = ev.target.checked; }); });
+          }
+          document.getElementById('act-motion').addEventListener('change', function (ev) {
+            var nextM = ev.target.value;
+            mutateActor(function (t) {
+              t.motion = nextM;
+              if (nextM === 'closeout') {
+                if (!t.speed || t.speed < 90) t.speed = 115;
+                t.loop = 'once';
+              }
+            });
+            renderInspector();
+          });
+          document.getElementById('act-loop').addEventListener('change', function (ev) { mutateActor(function (t) { t.loop = ev.target.value; }); });
+          if (!isOff) {
+            document.getElementById('act-post-script').addEventListener('change', function (ev) {
+              mutateActor(function (t) { t.postScript = ev.target.value === 'ai' ? 'ai' : 'hold'; });
+            });
+            document.getElementById('act-interruptible').addEventListener('change', function (ev) {
+              mutateActor(function (t) {
+                t.interruptible = ev.target.checked;
+                if (t.interruptible && t.postScript !== 'ai') t.postScript = 'ai';
+              });
+              renderInspector();
+            });
+          }
+          document.getElementById('act-curve').addEventListener('change', function (ev) { mutateActor(function (t) { t.curve = ev.target.value; }); });
+          document.getElementById('act-trigger').addEventListener('change', function (ev) {
+            var nextT = ev.target.value;
+            mutateActor(function (t) {
+              t.trigger = nextT;
+              if (nextT === 'delay' && (!t.triggerDelay || t.triggerDelay <= 0)) t.triggerDelay = 0.6;
+              if (nextT === 'on_proximity' && (!t.triggerDist || t.triggerDist <= 0)) t.triggerDist = 95;
+              if (nextT !== 'immediate' && t.motion === 'static') {
+                t.motion = isOff ? 'waypoints' : 'closeout';
+                if (!isOff && (!t.speed || t.speed < 90)) t.speed = 115;
+              }
+            });
+            renderInspector();
+          });
+          document.getElementById('act-trig-delay').addEventListener('change', function (ev) {
+            mutateActor(function (t) { t.triggerDelay = Math.max(0, parseFloat(ev.target.value) || 0); });
+          });
+          document.getElementById('act-trig-dist').addEventListener('change', function (ev) {
+            mutateActor(function (t) { t.triggerDist = R.clamp(parseInt(ev.target.value, 10) || 95, 25, 240); });
+          });
+          function setActorSpeed(rawVal) {
+            var v = R.clamp(Math.round(Number(rawVal) || 56), 15, 180);
+            document.getElementById('act-spd-val').textContent = v;
+            document.getElementById('act-spd').value = v;
+            document.getElementById('act-spd-num').value = v;
+            mutateActor(function (t) { t.speed = v; });
+          }
+          document.getElementById('act-spd').addEventListener('input', function (ev) { setActorSpeed(ev.target.value); });
+          document.getElementById('act-spd-num').addEventListener('change', function (ev) { setActorSpeed(ev.target.value); });
+          if (isOff) {
+            document.getElementById('act-pursuit').addEventListener('input', function (ev) {
+              var pr = R.clamp(Math.round(Number(ev.target.value) || 0), 0, 95);
+              document.getElementById('act-pursuit-val').textContent = pr;
+              mutateActor(function (t) { t.pursuitRadius = pr; });
+            });
+          }
+          document.getElementById('btn-clear-wps').addEventListener('click', function () {
+            mutateActor(function (t) { t.waypoints = []; t.motion = 'static'; });
+            renderInspector();
+          });
+          document.getElementById('btn-rm-actor').addEventListener('click', function () {
+            var live = getWorkingLayout(play, true);
+            (isOff ? live.offense : live.defense).splice(selectedEntity.index, 1);
+            selectedEntity = { kind: 'player', index: 0 };
+            markPlayEdited(play);
+            renderInspector();
+            drawDesignCanvas();
+          });
+          actorEditorEl.querySelectorAll('[data-del-wp]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var wi = parseInt(b.getAttribute('data-del-wp'), 10);
+              mutateActor(function (t) { if (t.waypoints) t.waypoints.splice(wi, 1); });
+              renderInspector();
+            });
+          });
+          actorEditorEl.querySelectorAll('[data-wp-spd]').forEach(function (inp) {
+            inp.addEventListener('change', function () {
+              var wi = parseInt(inp.getAttribute('data-wp-spd'), 10);
+              var raw = inp.value.trim();
+              var v = raw === '' ? null : R.clamp(parseInt(raw, 10) || 0, 15, 200);
+              mutateActor(function (t) { if (t.waypoints && t.waypoints[wi]) t.waypoints[wi].speed = v; });
+            });
+          });
+          actorEditorEl.querySelectorAll('[data-wp-pause]').forEach(function (inp) {
+            inp.addEventListener('change', function () {
+              var wi = parseInt(inp.getAttribute('data-wp-pause'), 10);
+              var v = Math.max(0, Math.min(5, parseFloat(inp.value) || 0));
+              mutateActor(function (t) { if (t.waypoints && t.waypoints[wi]) t.waypoints[wi].pause = v; });
+            });
+          });
+          actorEditorEl.querySelectorAll('[data-wp-bend]').forEach(function (inp) {
+            inp.addEventListener('change', function () {
+              var wi = parseInt(inp.getAttribute('data-wp-bend'), 10);
+              var v = R.clamp(Math.round(Number(inp.value) || 0), -95, 95);
+              mutateActor(function (t) { if (t.waypoints && t.waypoints[wi]) t.waypoints[wi].bend = v; });
+            });
+          });
+        }
+
+        // Sync Tab 2 (Actions & Play metadata)
+        var acts = layout.actions || defaultActionsFor(play.baseType);
+        document.querySelectorAll('#ps-actions-grid [data-act]').forEach(function (chk) {
+          chk.checked = Boolean(acts[chk.getAttribute('data-act')]);
+        });
+        var p = play.params || {};
+        document.getElementById('ed-id').value = play.id || '';
+        document.getElementById('ed-lineup').value = play.lineup || '';
+        document.getElementById('ed-label').value = play.label || '';
+        document.getElementById('ed-desc').value = play.shortDesc || '';
+        document.getElementById('ed-basetype').value = play.baseType || 'drive';
+        document.getElementById('ed-diff').value = String(play.difficulty || 2);
+        document.getElementById('ed-cat').value = play.category || 'slashing';
+        document.getElementById('ed-shotclock').value = typeof p.shotClockSec === 'number' ? p.shotClockSec : 0;
+        document.getElementById('ed-defspd').value = typeof p.defSpeedMult === 'number' ? p.defSpeedMult : 1.0;
+        document.getElementById('ed-guardgap').value = typeof p.guardGap === 'number' ? p.guardGap : 38;
+        document.getElementById('ed-def-scheme').value = p.defenseScheme || (layout && layout.defenseScheme) || 'man_to_man';
+        document.getElementById('ed-screen-cov').value = p.screenCoverage || (layout && layout.screenCoverage) || 'auto';
+        document.getElementById('ed-screener').checked = Boolean(p.hasScreener);
+        document.getElementById('ed-helpread').checked = Boolean(p.hasHelpRead);
+        document.getElementById('ed-buzzer').checked = Boolean(p.buzzerBeater);
+
+        refreshCodePreview();
+      }
+
+      function refreshCodePreview() {
+        var play = getSelectedPlay();
+        if (!play) return;
+        codeOutEl.value = JSON.stringify(play, null, 2);
+      }
+
+      // =====================================================================
+      // LIVE PLAYTEST LAUNCHER
+      // =====================================================================
+      function destroyPlaytest() {
+        if (playtestHandle && playtestHandle.destroy) {
+          playtestHandle.destroy();
+          playtestHandle = null;
+        }
+      }
+
+      function launchPlaytest() {
+        destroyPlaytest();
+        var play = getSelectedPlay();
+        if (!play) return;
+        var stage = document.getElementById('ps-playtest-stage');
+        var skVal = Number(document.getElementById('pt-skill').value) || 75;
+        var oppVal = Number(document.getElementById('pt-opp').value) || 72;
+        var p = play.params || {};
+        var scCfg = (typeof p.shotClockSec === 'number' && p.shotClockSec > 0)
+          ? { duration: p.shotClockSec, isBuzzerBeater: Boolean(p.buzzerBeater), label: p.buzzerBeater ? 'BUZZER' : '24s' }
+          : null;
+
+        playtestHandle = NSB.match.keyMomentAdapter.mount(stage, {
+          type: play.baseType,
+          situation: play,
+          difficulty: play.difficulty || 2,
+          difficultyMeta: diffMetaMap[play.difficulty] || diffMetaMap[2],
+          clutch: (play.difficulty || 2) >= 4,
+          quarter: 3, clock: '04:12',
+          homeShort: 'BAL', awayShort: 'DRA', homeScore: 72, awayScore: 70,
+          homeColor: '#F2541B', homeSecondary: '#FACC15', awayColor: '#1D4ED8',
+          competition: 'club',
+          shotClock: scCfg,
+          playerSkills: { shooting2: skVal, shooting3: skVal, passing: skVal, dribbling: skVal, defense: skVal, speed: skVal },
+          energy: 90,
+          opponentRating: oppVal
+        }, function (res) {
+          playtestHandle = null;
+          var logEl = document.getElementById('ps-playtest-log');
+          var row = document.createElement('div');
+          row.className = 'ps-log-row ' + (res.success ? 'ok' : 'fail');
+          row.innerHTML = '<strong>' + (res.success ? '✅ ' : '❌ ') + play.label + '</strong> — ' + (res.commentary || '');
+          if (logEl.firstChild && logEl.firstChild.tagName !== 'DIV') logEl.innerHTML = '';
+          if (logEl.textContent.indexOf('Os resultados dos testes') !== -1) logEl.innerHTML = '';
+          logEl.insertBefore(row, logEl.firstChild);
+        });
+      }
+
+      // =====================================================================
+      // AUTOMATED PLAY CHECKER (OVERLAPS, BOUNDS, LINEUP)
+      // =====================================================================
+      function auditPlay(play, trials, frames) {
+        var origSprite = R.drawPlayerSprite;
+        var origRaf = window.requestAnimationFrame;
+        var origCancel = window.cancelAnimationFrame;
+        var rafQ = [];
+        var frameSprites = [];
+        var overlaps = 0;
+        var worstDist = 999;
+        var worstPair = '';
+        var oob = 0;
+        var spriteCounts = {};
+
+        R.drawPlayerSprite = function (ctx, x, y, color, label, radius) {
+          frameSprites.push({ x: x, y: y, label: label || '?', r: radius || 11 });
+        };
+        window.requestAnimationFrame = function (cb) { rafQ.push(cb); return rafQ.length; };
+        window.cancelAnimationFrame = function () {};
+
+        var dummy = document.createElement('div');
+        try {
+          for (var t = 0; t < trials; t++) {
+            rafQ = [];
+            var h = NSB.match.keyMomentAdapter.mount(dummy, {
+              type: play.baseType, situation: play, difficulty: play.difficulty || 2,
+              difficultyMeta: diffMetaMap[play.difficulty] || diffMetaMap[2],
+              playerSkills: { shooting2: 80, shooting3: 80, passing: 80, dribbling: 80, defense: 78, speed: 82 },
+              energy: 88, opponentRating: 72, quarter: 3, clock: '04:00',
+              homeShort: 'BAL', awayShort: 'DRA', homeScore: 70, awayScore: 70,
+              homeColor: '#F2541B', awayColor: '#1D4ED8', competition: 'club'
+            }, function () {});
+            var simTs = 1000;
+            for (var f = 0; f < frames; f++) {
+              frameSprites = [];
+              simTs += 20;
+              var batch = rafQ.slice();
+              rafQ = [];
+              batch.forEach(function (fn) { fn(simTs); });
+              if (f === 0) spriteCounts[frameSprites.length] = true;
+              for (var i = 0; i < frameSprites.length; i++) {
+                var a = frameSprites[i];
+                if (!isFinite(a.x) || !isFinite(a.y) || a.x < 10 || a.x > R.W - 10 || a.y < R.BASELINE_Y - 4 || a.y > R.H) oob++;
+                for (var j = i + 1; j < frameSprites.length; j++) {
+                  var b = frameSprites[j];
+                  var d = Math.hypot(a.x - b.x, a.y - b.y);
+                  if (d < worstDist) { worstDist = d; worstPair = a.label + ' vs ' + b.label; }
+                  if (d < a.r + b.r) overlaps++;
+                }
+              }
+            }
+            if (h && h.destroy) h.destroy();
+          }
+        } catch (err) {
+          overlaps = 999;
+          worstPair = 'ERROR: ' + err.message;
+        } finally {
+          R.drawPlayerSprite = origSprite;
+          window.requestAnimationFrame = origRaf;
+          window.cancelAnimationFrame = origCancel;
+        }
+
+        var res = {
+          overlaps: overlaps,
+          worstDist: worstDist,
+          worstPair: worstPair,
+          oob: oob,
+          sprites: Object.keys(spriteCounts).join('/')
+        };
+        healthMap[play.id] = res;
+        return res;
+      }
+
+      // =====================================================================
+      // EXPORT FULL playcatalog.js
+      // =====================================================================
+      function buildCatalogSource() {
+        var metaStr = JSON.stringify(diffMetaMap, null, 2).replace(/^/gm, '  ').trim();
+        var catStr = JSON.stringify(plays, null, 2).replace(/^/gm, '  ').trim();
+        return (
+          "(function (NSB) {\n" +
+          "  'use strict';\n\n" +
+          "  NSB.match.PLAY_DIFFICULTY_META = " + metaStr + ";\n\n" +
+          "  NSB.match.PLAY_CATALOG = " + catStr + ";\n\n" +
+          "  NSB.match.getSituationById = function (id) {\n" +
+          "    for (var i = 0; i < NSB.match.PLAY_CATALOG.length; i++) {\n" +
+          "      if (NSB.match.PLAY_CATALOG[i].id === id) return NSB.match.PLAY_CATALOG[i];\n" +
+          "    }\n" +
+          "    return null;\n" +
+          "  };\n\n" +
+          "  NSB.match.getSituationsByDifficulty = function (tier) {\n" +
+          "    return NSB.match.PLAY_CATALOG.filter(function (s) { return s.difficulty === tier; });\n" +
+          "  };\n" +
+          "})(window.NSB);\n"
+        );
+      }
+
+      async function saveCatalogFile() {
+        var src = buildCatalogSource();
+        if (window.showSaveFilePicker) {
+          try {
+            var fh = await window.showSaveFilePicker({
+              suggestedName: 'playcatalog.js',
+              types: [{ description: 'JavaScript', accept: { 'text/javascript': ['.js'] } }]
+            });
+            var w = await fh.createWritable();
+            await w.write(src);
+            await w.close();
+            showToast('Guardado diretamente em playcatalog.js!');
+            return;
+          } catch (e) {
+            if (e && e.name === 'AbortError') return;
+          }
+        }
+        var blob = new Blob([src], { type: 'text/javascript' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url; a.download = 'playcatalog.js';
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('playcatalog.js transferido!');
+      }
+
+      // =====================================================================
+      // SELECTION & MODE SWITCHING
+      // =====================================================================
+      function selectPlay(id) {
+        stopPreview();
+        selectedPlayId = id;
+        selectedEntity = { kind: 'player', index: 0 };
+        renderLibrary();
+        renderInspector();
+        if (viewMode === 'playtest') launchPlaytest();
+        else drawDesignCanvas();
+      }
+
+      function setViewMode(mode) {
+        viewMode = mode;
+        stopPreview();
+        var isDesign = mode === 'design';
+        document.getElementById('ps-design-view').classList.toggle('hidden', !isDesign);
+        document.getElementById('ps-playtest-view').classList.toggle('hidden', isDesign);
+        document.getElementById('btn-mode-design').classList.toggle('active', isDesign);
+        document.getElementById('btn-mode-play').classList.toggle('active', !isDesign);
+        if (isDesign) {
+          destroyPlaytest();
+          drawDesignCanvas();
+        } else {
+          launchPlaytest();
+        }
+      }
+
+      // =====================================================================
+      // BIND EVENTS
+      // =====================================================================
+      document.getElementById('btn-mode-design').addEventListener('click', function () { setViewMode('design'); });
+      document.getElementById('btn-mode-play').addEventListener('click', function () { setViewMode('playtest'); });
+
+      document.getElementById('ps-search').addEventListener('input', function (e) {
+        searchText = e.target.value || '';
+        renderLibrary();
+      });
+
+      document.querySelectorAll('#ps-filters .ps-chip').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeFilter = btn.getAttribute('data-f');
+          document.querySelectorAll('#ps-filters .ps-chip').forEach(function (b) { b.classList.remove('active'); });
+          btn.classList.add('active');
+          renderLibrary();
+        });
+      });
+
+      document.querySelectorAll('.ps-tab').forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          var key = tab.getAttribute('data-tab');
+          document.querySelectorAll('.ps-tab').forEach(function (t) { t.classList.remove('active'); });
+          document.querySelectorAll('.ps-tab-pane').forEach(function (p) { p.classList.remove('active'); });
+          tab.classList.add('active');
+          document.getElementById('tab-' + key).classList.add('active');
+        });
+      });
+
+      // Add Attacker / Defender
+      document.getElementById('btn-add-off').addEventListener('click', function () {
+        var play = getSelectedPlay();
+        if (!play) return;
+        stopPreview();
+        var live = getWorkingLayout(play, true);
+        var taken = [{ x: live.player.x, y: live.player.y }]
+          .concat((live.offense || []).map(function (o) { return { x: o.x, y: o.y }; }))
+          .concat((live.defense || []).map(function (d) { return { x: d.x, y: d.y }; }));
+        var spot = R.findClearSpot(92, 148, taken, { minDist: 34 });
+        live.offense.push({
+          id: 'off_' + Date.now(),
+          label: live.offense.length === 0 ? '★' : ('C' + (live.offense.length + 1)),
+          x: Math.round(spot.x), y: Math.round(spot.y),
+          alley: live.offense.length === 0,
+          onReceive: 'auto',
+          role: 'cutter', motion: 'static', speed: 58, loop: 'pingpong', waypoints: []
+        });
+        selectedEntity = { kind: 'offense', index: live.offense.length - 1 };
+        markPlayEdited(play);
+        renderInspector();
+        drawDesignCanvas();
+      });
+
+      document.getElementById('btn-add-def').addEventListener('click', function () {
+        var play = getSelectedPlay();
+        if (!play) return;
+        stopPreview();
+        var live = getWorkingLayout(play, true);
+        var taken = [{ x: live.player.x, y: live.player.y }]
+          .concat((live.offense || []).map(function (o) { return { x: o.x, y: o.y }; }))
+          .concat((live.defense || []).map(function (d) { return { x: d.x, y: d.y }; }));
+        var spot = R.findClearSpot(170, 146, taken, { minDist: 34 });
+        live.defense.push({
+          id: 'def_' + Date.now(),
+          label: live.defense.length === 0 ? 'DEF' : ('D' + (live.defense.length + 1)),
+          x: Math.round(spot.x), y: Math.round(spot.y),
+          role: live.defense.length === 0 ? 'onball' : 'help',
+          motion: 'static', speed: 54, loop: 'pingpong', waypoints: []
+        });
+        selectedEntity = { kind: 'defense', index: live.defense.length - 1 };
+        markPlayEdited(play);
+        renderInspector();
+        drawDesignCanvas();
+      });
+
+      document.getElementById('btn-tool-wp').addEventListener('click', function (e) {
+        wpToolActive = !wpToolActive;
+        e.currentTarget.classList.toggle('active', wpToolActive);
+        drawDesignCanvas();
+      });
+
+      document.getElementById('btn-autospace').addEventListener('click', function () {
+        var play = getSelectedPlay();
+        if (!play) return;
+        stopPreview();
+        var live = getWorkingLayout(play, true);
+        var actors = [{ ref: live.player, r: 12, pinned: true }];
+        (live.offense || []).forEach(function (o) { actors.push({ ref: o, r: 11.5, pinned: false }); });
+        (live.defense || []).forEach(function (d) { actors.push({ ref: d, r: 11, pinned: false }); });
+        R.resolvePlayerSpacing(actors, { passes: 4, pad: 4, minDist: 28, minX: 24, maxX: R.W - 24, minY: R.BASELINE_Y + 18, maxY: R.COURT_BOTTOM - 20 });
+        actors.forEach(function (a) { a.ref.x = Math.round(a.ref.x); a.ref.y = Math.round(a.ref.y); });
+        markPlayEdited(play);
+        renderInspector();
+        drawDesignCanvas();
+        showToast('Jogadores espaçados sem sobreposições!');
+      });
+
+      document.getElementById('btn-preview-motion').addEventListener('click', function () {
+        if (previewActive) stopPreview();
+        else startPreview();
+      });
+
+      document.querySelectorAll('#ps-preview-simbar [data-sim-ev]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var key = btn.getAttribute('data-sim-ev');
+          previewSimEvents[key] = !previewSimEvents[key];
+          btn.classList.toggle('active', previewSimEvents[key]);
+        });
+      });
+      document.getElementById('btn-sim-reset').addEventListener('click', function () {
+        if (previewActive) { stopPreview(); startPreview(); }
+      });
+
+      document.getElementById('btn-snapshot').addEventListener('click', function () {
+        var play = getSelectedPlay();
+        if (!play) return;
+        stopPreview();
+        delete snapshotCache[play.id];
+        if (play.params && play.params.customLayout) delete play.params.customLayout;
+        getWorkingLayout(play, false);
+        renderInspector();
+        drawDesignCanvas();
+        showToast('Snapshot recarregado do motor!');
+      });
+
+      ['ov-halos', 'ov-routes', 'ov-lines', 'ov-grid'].forEach(function (id) {
+        document.getElementById(id).addEventListener('change', drawDesignCanvas);
+      });
+
+      // New / Clone / Delete Play
+      document.getElementById('btn-new-play').addEventListener('click', function () {
+        stopPreview();
+        var idx = plays.length + 1;
+        var newPlay = {
+          id: 'custom_play_' + idx,
+          label: 'NOVA JOGADA #' + idx,
+          shortDesc: 'Jogada personalizada criada no Play Studio.',
+          baseType: 'drive',
+          difficulty: 2,
+          category: 'slashing',
+          lineup: '2v2',
+          posAffinity: { PG: 1.1, SF: 1.1, C: 1.0 },
+          skillKeys: ['dribbling', 'shooting2', 'passing'],
+          params: {
+            defSpeedMult: 1.0,
+            guardGap: 38,
+            customLayout: {
+              player: { x: 170, y: 238, label: 'TU' },
+              ball: { holder: 'player', x: 170, y: 238, z: 14 },
+              actions: defaultActionsFor('drive'),
+              offense: [
+                { id: 'off_1', label: '★', x: 266, y: 122, alley: true, role: 'cutter', motion: 'waypoints', speed: 58, loop: 'pingpong', waypoints: [{ x: 204, y: 96 }] }
+              ],
+              defense: [
+                { id: 'def_1', label: 'DEF', x: 170, y: 196, role: 'onball', motion: 'track', speed: 56, loop: 'pingpong', waypoints: [] },
+                { id: 'def_2', label: 'AJD', x: 224, y: 112, role: 'help', motion: 'static', speed: 52, loop: 'pingpong', waypoints: [] }
+              ]
+            }
+          }
+        };
+        plays.unshift(newPlay);
+        customIds[newPlay.id] = true;
+        saveDrafts();
+        selectPlay(newPlay.id);
+        showToast('Nova jogada criada!');
+      });
+
+      document.getElementById('btn-clone-play').addEventListener('click', function () {
+        var cur = getSelectedPlay();
+        if (!cur) return;
+        stopPreview();
+        var copy = cloneObj(cur);
+        copy.id = cur.id + '_copy_' + (Math.floor(Math.random() * 90) + 10);
+        copy.label = cur.label + ' (CÓPIA)';
+        if (!copy.params) copy.params = {};
+        if (!copy.params.customLayout) {
+          var snap = cloneObj(getWorkingLayout(cur, false));
+          delete snap._fromSnapshot;
+          copy.params.customLayout = snap;
+        }
+        plays.unshift(copy);
+        customIds[copy.id] = true;
+        saveDrafts();
+        selectPlay(copy.id);
+        showToast('Jogada clonada!');
+      });
+
+      document.getElementById('btn-delete-play').addEventListener('click', function () {
+        var cur = getSelectedPlay();
+        if (!cur || plays.length <= 1) return;
+        if (!customIds[cur.id]) {
+          // Revert stock play to original
+          var orig = baseCatalog.find(function (b) { return b.id === cur.id; });
+          if (orig) {
+            var idx = plays.indexOf(cur);
+            plays[idx] = cloneObj(orig);
+            delete editedIds[cur.id];
+            delete snapshotCache[cur.id];
+            saveDrafts();
+            selectPlay(cur.id);
+            showToast('Jogada reposta para o original.');
+          }
+          return;
+        }
+        var ci = plays.indexOf(cur);
+        plays.splice(ci, 1);
+        delete customIds[cur.id];
+        delete editedIds[cur.id];
+        saveDrafts();
+        selectPlay(plays[0].id);
+        showToast('Jogada personalizada apagada.');
+      });
+
+      // Actions checkboxes
+      document.querySelectorAll('#ps-actions-grid [data-act]').forEach(function (chk) {
+        chk.addEventListener('change', function () {
+          var play = getSelectedPlay();
+          if (!play) return;
+          var live = getWorkingLayout(play, true);
+          if (!live.actions) live.actions = defaultActionsFor(play.baseType);
+          live.actions[chk.getAttribute('data-act')] = chk.checked;
+          markPlayEdited(play);
+        });
+      });
+
+      // Metadata inputs
+      function bindMeta(elId, applyFn) {
+        document.getElementById(elId).addEventListener('change', function (ev) {
+          var play = getSelectedPlay();
+          if (!play) return;
+          if (!play.params) play.params = {};
+          applyFn(play, ev.target);
+          markPlayEdited(play);
+          renderInspector();
+          drawDesignCanvas();
+        });
+      }
+      bindMeta('ed-id', function (p, el) {
+        var oldId = p.id;
+        var next = el.value.trim().replace(/[^a-zA-Z0-9_-]/g, '_') || oldId;
+        p.id = next;
+        selectedPlayId = next;
+        if (customIds[oldId]) { delete customIds[oldId]; customIds[next] = true; }
+      });
+      bindMeta('ed-lineup', function (p, el) { p.lineup = el.value.trim(); });
+      bindMeta('ed-label', function (p, el) { p.label = el.value.trim() || p.label; });
+      bindMeta('ed-desc', function (p, el) { p.shortDesc = el.value.trim(); });
+      bindMeta('ed-basetype', function (p, el) { p.baseType = el.value; });
+      bindMeta('ed-diff', function (p, el) { p.difficulty = parseInt(el.value, 10) || 2; });
+      bindMeta('ed-cat', function (p, el) { p.category = el.value; });
+      bindMeta('ed-shotclock', function (p, el) {
+        var v = parseFloat(el.value);
+        if (v > 0) p.params.shotClockSec = v;
+        else delete p.params.shotClockSec;
+      });
+      bindMeta('ed-defspd', function (p, el) { p.params.defSpeedMult = parseFloat(el.value) || 1.0; });
+      bindMeta('ed-guardgap', function (p, el) { p.params.guardGap = parseInt(el.value, 10) || 38; });
+      bindMeta('ed-def-scheme', function (p, el) {
+        p.params.defenseScheme = el.value;
+        if (p.params.customLayout) p.params.customLayout.defenseScheme = el.value;
+      });
+      bindMeta('ed-screen-cov', function (p, el) {
+        p.params.screenCoverage = el.value;
+        if (p.params.customLayout) p.params.customLayout.screenCoverage = el.value;
+      });
+      bindMeta('ed-screener', function (p, el) { p.params.hasScreener = el.checked; });
+      bindMeta('ed-helpread', function (p, el) { p.params.hasHelpRead = el.checked; });
+      bindMeta('ed-buzzer', function (p, el) { p.params.buzzerBeater = el.checked; });
+
+      document.getElementById('btn-sync-lineup').addEventListener('click', function () {
+        var play = getSelectedPlay();
+        if (!play) return;
+        var layout = getWorkingLayout(play, false);
+        var isDef = play.baseType === 'defense';
+        var o = (isDef ? 0 : 1) + (layout.offense ? layout.offense.length : 0);
+        var d = (isDef ? 1 : 0) + (layout.defense ? layout.defense.length : 0);
+        play.lineup = o + 'v' + d;
+        markPlayEdited(play);
+        renderInspector();
+      });
+
+      // Playtest controls
+      document.getElementById('pt-replay').addEventListener('click', launchPlaytest);
+      document.getElementById('pt-mobile').addEventListener('click', function (e) {
+        var st = document.getElementById('ps-playtest-stage');
+        st.classList.toggle('mobile-preview');
+        e.currentTarget.textContent = st.classList.contains('mobile-preview') ? '🖥️ Amplo' : '📱 Telemóvel';
+      });
+      document.getElementById('pt-audio').addEventListener('click', function (e) {
+        if (!NSB.core.audio) return;
+        var muted = NSB.core.audio.toggleMute();
+        e.currentTarget.textContent = muted ? '🔇 Som' : '🔊 Som';
+      });
+      document.getElementById('pt-skill').addEventListener('input', function (e) { document.getElementById('pt-skill-val').textContent = e.target.value; });
+      document.getElementById('pt-opp').addEventListener('input', function (e) { document.getElementById('pt-opp-val').textContent = e.target.value; });
+
+      // Checker & Export buttons
+      document.getElementById('btn-check-one').addEventListener('click', function () {
+        var play = getSelectedPlay();
+        if (!play) return;
+        var r = auditPlay(play, 6, 45);
+        renderLibrary();
+        checkOutEl.innerHTML =
+          '<div style="font-weight:800;color:' + (r.overlaps === 0 && r.oob === 0 ? '#4ADE80' : '#FCA5A5') + ';margin-bottom:4px;">' +
+            (r.overlaps === 0 && r.oob === 0 ? '✅ JOGADA LIMPA!' : '⚠️ PROBLEMAS DETETADOS') +
+          '</div>' +
+          '<div>• Sobreposições (6×45 frames): <b>' + r.overlaps + '</b></div>' +
+          '<div>• Distância mínima: <b>' + r.worstDist.toFixed(1) + 'px</b> (' + r.worstPair + ')</div>' +
+          '<div>• Fora dos limites: <b>' + r.oob + '</b></div>' +
+          '<div>• Sprites em campo: <b>' + r.sprites + '</b> (Lineup: ' + (play.lineup || '—') + ')</div>';
+      });
+
+      document.getElementById('btn-audit-all').addEventListener('click', function () {
+        var ok = 0, bad = [];
+        plays.forEach(function (p) {
+          var r = auditPlay(p, 3, 35);
+          if (r.overlaps === 0 && r.oob === 0) ok++;
+          else bad.push(p.id + ' (' + r.overlaps + ' ov, ' + r.worstDist.toFixed(1) + 'px)');
+        });
+        renderLibrary();
+        healthSummaryEl.textContent = ok + '/' + plays.length + ' OK';
+        healthSummaryEl.style.color = bad.length === 0 ? '#4ADE80' : '#FCA5A5';
+        checkOutEl.innerHTML =
+          '<div style="font-weight:800;color:' + (bad.length === 0 ? '#4ADE80' : '#FCA5A5') + ';margin-bottom:4px;">' +
+            'Auditoria Global: ' + ok + ' / ' + plays.length + ' jogadas limpas' +
+          '</div>' +
+          (bad.length ? '<div>' + bad.join('<br>') + '</div>' : '<div>Zero sobreposições e zero jogadores fora da quadra em todo o catálogo!</div>');
+        showToast('Auditoria concluída: ' + ok + '/' + plays.length + ' OK', bad.length > 0);
+      });
+
+      document.getElementById('btn-copy-js').addEventListener('click', function () {
+        navigator.clipboard && navigator.clipboard.writeText(codeOutEl.value);
+        showToast('JS da jogada copiado!');
+      });
+      document.getElementById('btn-save-catalog').addEventListener('click', saveCatalogFile);
+      document.getElementById('btn-dl-catalog').addEventListener('click', saveCatalogFile);
+
+      document.getElementById('btn-import-json').addEventListener('click', function () {
+        var raw = prompt('Cola aqui o JSON de uma jogada para importar:');
+        if (!raw) return;
+        try {
+          var obj = JSON.parse(raw);
+          if (!obj || !obj.id || !obj.baseType) throw new Error('Faltam campos id/baseType');
+          var existingIdx = plays.findIndex(function (x) { return x.id === obj.id; });
+          if (existingIdx >= 0) plays[existingIdx] = obj;
+          else plays.unshift(obj);
+          customIds[obj.id] = true;
+          saveDrafts();
+          selectPlay(obj.id);
+          showToast('Jogada importada!');
+        } catch (err) {
+          showToast('JSON inválido: ' + err.message, true);
+        }
+      });
+
+      document.getElementById('btn-clear-layout').addEventListener('click', function () {
+        var play = getSelectedPlay();
+        if (!play || !play.params) return;
+        delete play.params.customLayout;
+        delete snapshotCache[play.id];
+        markPlayEdited(play);
+        renderInspector();
+        drawDesignCanvas();
+        showToast('Layout custom removido (volta ao motor padrão).');
+      });
+
+      document.getElementById('btn-reset-all').addEventListener('click', function () {
+        if (!confirm('Repor todo o catálogo para os valores originais de playcatalog.js?')) return;
+        localStorage.removeItem(STORAGE_KEY);
+        snapshotCache = {};
+        healthMap = {};
+        loadDrafts();
+        selectPlay(plays[0].id);
+        showToast('Catálogo reposto!');
+      });
+
+      // Keyboard shortcuts (Delete removes selected non-TU actor)
+      window.addEventListener('keydown', function (e) {
+        if (viewMode !== 'design' || previewActive) return;
+        var tag = (e.target && e.target.tagName) || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if ((e.key === 'Delete' || e.key === 'Backspace') && (selectedEntity.kind === 'offense' || selectedEntity.kind === 'defense')) {
+          var play = getSelectedPlay();
+          if (!play) return;
+          var live = getWorkingLayout(play, true);
+          (selectedEntity.kind === 'offense' ? live.offense : live.defense).splice(selectedEntity.index, 1);
+          selectedEntity = { kind: 'player', index: 0 };
+          markPlayEdited(play);
+          renderInspector();
+          drawDesignCanvas();
+        }
+      });
+
+      // Boot!
+      loadDrafts();
+      if (plays.length) selectPlay(plays[0].id);
+    })(window.NSB);
+  </script>
+</body>
+</html>

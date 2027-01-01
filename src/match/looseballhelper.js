@@ -169,8 +169,9 @@
       }
     }
 
-    // Soft separation so chasing actors never stack directly on top of each other.
-    for (var pass = 0; pass < 2; pass++) {
+    // Soft separation so chasing actors never stack or visually overlap.
+    var minSep = 25;
+    for (var pass = 0; pass < 3; pass++) {
       for (i = 0; i < chasing.length; i++) {
         for (var j = i + 1; j < chasing.length; j++) {
           var p = chasing[i];
@@ -178,13 +179,13 @@
           var sepX = q.x - p.x;
           var sepY = q.y - p.y;
           var sepD = Math.hypot(sepX, sepY);
-          if (sepD < 20) {
+          if (sepD < minSep) {
             if (sepD < 0.0001) {
               sepX = 1;
               sepY = 0;
               sepD = 1;
             }
-            var push = (20 - sepD) * 0.5;
+            var push = (minSep - sepD) * 0.5;
             var nx = sepX / sepD;
             var ny = sepY / sepD;
             p.x -= nx * push;
