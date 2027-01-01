@@ -511,7 +511,7 @@
       ],
       modules: {
         enabled: {
-          romance: true
+          romance: false
         }
       },
       eventHistory: [],
@@ -797,10 +797,13 @@
     }
     if (!Array.isArray(state.news)) state.news = [];
     if (!state.modules || typeof state.modules !== 'object') {
-      state.modules = { enabled: { romance: true } };
+      state.modules = { enabled: { romance: false } };
     }
     if (!state.modules.enabled || typeof state.modules.enabled !== 'object') {
-      state.modules.enabled = { romance: true };
+      state.modules.enabled = { romance: false };
+    }
+    if (typeof state.modules.enabled.romance === 'undefined') {
+      state.modules.enabled.romance = false;
     }
     if (!Array.isArray(state.eventHistory)) {
       state.eventHistory = [];
@@ -939,8 +942,18 @@
   };
 
   NSB.core.isModuleEnabled = function (state, moduleId) {
-    if (!state || !state.modules || !state.modules.enabled) return true;
-    if (typeof state.modules.enabled[moduleId] === 'undefined') return true;
+    var modDef = null;
+    if (NSB.core._registeredModules) {
+      for (var i = 0; i < NSB.core._registeredModules.length; i++) {
+        if (NSB.core._registeredModules[i].id === moduleId) {
+          modDef = NSB.core._registeredModules[i];
+          break;
+        }
+      }
+    }
+    var defaultOn = (modDef && typeof modDef.defaultEnabled === 'boolean') ? modDef.defaultEnabled : (moduleId !== 'romance');
+    if (!state || !state.modules || !state.modules.enabled) return defaultOn;
+    if (typeof state.modules.enabled[moduleId] === 'undefined') return defaultOn;
     return Boolean(state.modules.enabled[moduleId]);
   };
 
@@ -949,6 +962,18 @@
     if (!state.modules) state.modules = { enabled: {} };
     if (!state.modules.enabled) state.modules.enabled = {};
     state.modules.enabled[moduleId] = Boolean(enabled);
+    if (enabled && NSB.core._registeredModules) {
+      for (var i = 0; i < NSB.core._registeredModules.length; i++) {
+        var mod = NSB.core._registeredModules[i];
+        if (mod && mod.id === moduleId && typeof mod.onMigrate === 'function') {
+          try {
+            mod.onMigrate(state);
+          } catch (err) {
+            console.error('Module enable migrate error (' + mod.id + '):', err);
+          }
+        }
+      }
+    }
     if (!enabled && state.pendingEvent && state.pendingEvent.providerId === moduleId) {
       state.pendingEvent = null;
     }

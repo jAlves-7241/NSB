@@ -34,9 +34,9 @@
 
   function ensureState(state) {
     if (!state) return null;
-    if (!state.modules) state.modules = { enabled: { romance: true } };
-    if (!state.modules.enabled) state.modules.enabled = { romance: true };
-    if (typeof state.modules.enabled.romance === 'undefined') state.modules.enabled.romance = true;
+    if (!state.modules) state.modules = { enabled: { romance: false } };
+    if (!state.modules.enabled) state.modules.enabled = { romance: false };
+    if (typeof state.modules.enabled.romance === 'undefined') state.modules.enabled.romance = false;
 
     var isNewRomanceSlice = !state.modules.romance;
     if (isNewRomanceSlice) {
@@ -3351,12 +3351,14 @@
   // Register metadata as an optional pluggable module in NSB.core
   NSB.core.registerModule({
     id: 'romance',
+    defaultEnabled: false,
     name: 'Romance & Tabloides',
     emoji: '💘',
     description: 'Namoradas (Good-Girl ↔ Bad-Girl), descrições físicas, Atriz Matura, One Night Stands e chantagens cómicas.',
     lifeTabId: 'romance',
     lifeTabLabel: 'Romance',
     onMigrate: function (state) {
+      if (!NSB.core.isModuleEnabled(state, 'romance')) return;
       ensureState(state);
       syncLegacyPartner(state);
     },
@@ -3366,6 +3368,7 @@
       }
     },
     getHubChip: function (state) {
+      if (!NSB.core.isModuleEnabled(state, 'romance')) return null;
       var rm = ensureState(state);
       if (rm && rm.currentGirl) {
         var tier = getSpectrumTier(rm.currentGirl.spectrum);
